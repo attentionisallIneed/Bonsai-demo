@@ -1,0 +1,288 @@
+"""Run the Windows RTX 3060 text API and optionally publish a measured instance."""
+import argparse
+from contextlib import ExitStack, contextmanager
+import csv
+from datetime import datetime
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from urllib import error, request
+from urllib.parse import urlsplit
+import zipfile
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+WORK = ROOT / ".cache/qwen4-3060"
+MODELS = ROOT / "models/qwen4-3060"
+ASSETS = json.loads((HERE / "assets.json").read_text())
+ALIAS = "qwen4-35b-a3b-uncensored"
+LOCAL = "http://127.0.0.1:18081"
+HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def fetch(folder, base, asset):
+    name, size, digest = asset
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    partial = folder / (name + ".part")
+    source = path if path.exists() else partial
+    if source == partial and (not partial.exists() or partial.stat().st_size < size):
+        print(f"Downloading {name}", flush=True)
+        subprocess.run(["curl.exe", "--fail", "--location", "--show-error", "--silent",
+                        "--retry", "5", "--connect-timeout", "30", "--speed-time", "90",
+                        "--speed-limit", "1024", "--continue-at", "-", "--output", partial,
+                        base + "/" + name], check=True)
+    sha = hashlib.sha256()
+    with source.open("rb") as file:
+        for block in iter(lambda: file.read(4 << 20), b""):
+            sha.update(block)
+    if source.stat().st_size != size or sha.hexdigest() != digest:
+        # Keep a bad completed download for inspection, allow a fresh retry.
+        source.replace(folder / (name + ".invalid"))
+        raise RuntimeError(f"Size or SHA-256 mismatch for {name}. Re-run to download again.")
+    if source == partial:
+        partial.replace(path)
+    return path
+
+
+def prepare_runtime():
+    runtime = WORK / "b13098-cuda12"
+    runtime.mkdir(exist_ok=True)
+    for asset in ASSETS["runtime"]:
+        archive = fetch(WORK, ASSETS["runtime_base"], asset)
+        with zipfile.ZipFile(archive) as package:
+            for item in package.infolist():
+                name = Path(item.filename).name
+                if name.lower().endswith(".dll") or name == "llama-server.exe":
+                    with package.open(item) as src, (runtime / name).open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+    return runtime / "llama-server.exe"
+
+
+def cuda_environment():
+    output = subprocess.check_output(["nvidia-smi", "--query-gpu=name,uuid,memory.total,memory.free,driver_version",
+                                      "--format=csv,noheader,nounits"], text=True)
+    for name, uuid, total, free, driver in csv.reader(output.splitlines(), skipinitialspace=True):
+        if re.search(r"\bRTX 3060(?: Laptop GPU)?$", name, re.I):
+            print(f"{name}, {free}/{total} MiB free, driver {driver}", flush=True)
+            # Isolate this service from other model launchers on the machine.
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "TUNNEL_"))}
+            env["CUDA_VISIBLE_DEVICES"] = uuid
+            return env
+    raise RuntimeError("nvidia-smi did not list an RTX 3060. Check the GPU and NVIDIA driver.")
+
+
+@contextmanager
+def child(args, env, log):
+    with log.open("wb") as output:
+        proc = subprocess.Popen(args, env=env, stdout=output, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, creationflags=HIDDEN)
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=30)
+
+
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def chat(url, key=None):
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    body = {"model": ALIAS, "stream": False, "temperature": 0, "max_tokens": 32,
+            "messages": [{"role": "user", "content": "What is 6 times 7? Reply with the number only."}]}
+    req = request.Request(url + "/v1/chat/completions", data=json.dumps(body).encode(), headers=headers)
+    with request.build_opener(NoRedirect()).open(req, timeout=45) as resp:
+        return json.load(resp)
+
+
+def verify_api(url, key):
+    try:
+        chat(url)
+    except error.HTTPError as exc:
+        if exc.code not in (401, 403):
+            raise
+    else:
+        raise RuntimeError(f"Unauthenticated chat succeeded at {url}")
+    data = chat(url, key)
+    choice = data["choices"][0]
+    if (data["model"] != ALIAS or choice["finish_reason"] != "stop"
+            or not re.fullmatch(r"\s*42[.!。]?\s*", choice["message"]["content"])):
+        raise RuntimeError(f"Authenticated chat failed the model/answer check at {url}")
+
+
+def benchmark(binary, key, run, minimum):
+    report = run / "benchmark.json"
+    result = subprocess.run([sys.executable, HERE.parent / "benchmark_throughput.py",
+                             "--base-url", LOCAL, "--model", ALIAS, "--server-binary", binary,
+                             "--modes", "off", "--concurrency", "1", "--requests", "3",
+                             "--warmup", "1", "--cache", "cold", "--max-tokens", "256",
+                             "--prompt-file", HERE / "prompts.json", "--output", report],
+                            env={**os.environ, "BONSAI_API_KEY": key})
+    data = json.loads(report.read_text(encoding="utf-8"))
+    summary = data["aggregates"][0]["summary"]
+    speed = summary["server_decode_tps"]["p50"]
+    print(f"decode p50={speed} tok/s, prefill p50={summary['server_prompt_tps']['p50']} tok/s, "
+          f"TTFT p50={summary['ttft_sec']['p50']} s. Report: {report}", flush=True)
+    if (result.returncode or summary["complete_count"] != 3 or summary["retrieval_passed"] != 3
+            or summary["server_decode_tps"]["count"] != 3 or not math.isfinite(speed) or speed < minimum):
+        raise RuntimeError(f"Benchmark gate failed (requires 3 complete answers and p50 >= {minimum} tok/s)")
+
+
+def check_running(proc, log):
+    if proc.poll() is not None:
+        raise RuntimeError(f"Process exited with status {proc.returncode}. See {log}")
+    if (WORK / "stop").exists():
+        raise KeyboardInterrupt
+
+
+def publish(stack, key, env, run, server):
+    exe = fetch(WORK, ASSETS["tunnel_base"], ASSETS["tunnel"])
+    log = run / "tunnel.log"
+    # Keep this checkout independent of the user's other cloudflared ingress rules.
+    config = run / "cloudflared.yml"
+    config.write_text("{}\n", encoding="ascii")
+    args = [exe, "tunnel", "--config", config, "--no-autoupdate"]
+    public = os.getenv("QWEN3060_PUBLIC_URL", "").rstrip("/")
+    token = os.getenv("TUNNEL_TOKEN")
+    if public or token:
+        if not token or not re.fullmatch(r"https://[A-Za-z0-9.-]+", public):
+            raise ValueError("A named tunnel requires TUNNEL_TOKEN and an HTTPS origin in QWEN3060_PUBLIC_URL.")
+        args += ["run"]
+        env = {**env, "TUNNEL_TOKEN": token}
+    else:
+        args += ["--url", LOCAL]
+    tunnel = stack.enter_context(child(args, env, log))
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        check_running(server, run / "server.log")
+        check_running(tunnel, log)
+        if not public:
+            match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com\b", log.read_text(errors="replace"))
+            if match:
+                public = match.group()
+        if public:
+            try:
+                verify_api(public, key)
+                return tunnel, public
+            except (error.URLError, TimeoutError) as exc:
+                print(f"Waiting for HTTPS route ({type(exc).__name__})", flush=True)
+        time.sleep(3)
+    raise RuntimeError(f"Public HTTPS verification timed out. See {log}")
+
+
+def deploy(args):
+    import msvcrt
+    WORK.mkdir(parents=True, exist_ok=True)
+    with (WORK / "run.lock").open("a+b") as lock, ExitStack() as stack:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        (WORK / "stop").unlink(missing_ok=True)
+        (WORK / "ready.json").unlink(missing_ok=True)
+        run = ROOT / "performance-results/qwen4-3060" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        run.mkdir(parents=True)
+        env = cuda_environment()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", urlsplit(LOCAL).port))
+        binary = prepare_runtime()
+        devices = subprocess.check_output([binary, "--list-devices"], env=env, text=True, stderr=subprocess.STDOUT)
+        if not re.search(r"CUDA0: [^\n]*RTX 3060\b", devices):
+            raise RuntimeError(f"CUDA runtime could not select the RTX 3060:\n{devices}")
+        MODELS.mkdir(parents=True, exist_ok=True)
+        needed = 0
+        for name, size, _ in ASSETS["model"]:
+            if not (MODELS / name).exists():
+                partial = MODELS / (name + ".part")
+                needed += max(0, size - (partial.stat().st_size if partial.exists() else 0))
+        if shutil.disk_usage(MODELS).free < needed + (256 << 20):
+            raise RuntimeError(f"Insufficient disk space for {needed:,} remaining model bytes and run logs")
+        shards = []
+        for item in ASSETS["model"]:
+            if (WORK / "stop").exists():
+                raise KeyboardInterrupt
+            shards.append(fetch(MODELS, ASSETS["model_base"], item))
+        if (WORK / "stop").exists():
+            raise KeyboardInterrupt
+        key = secrets.token_urlsafe(32)
+        keyfile = Path(os.environ["LOCALAPPDATA"]) / "Qwen4-3060" / f"{secrets.token_hex(8)}.key"
+        keyfile.parent.mkdir(parents=True, exist_ok=True)
+        keyfile.write_text(key + "\n", encoding="ascii")
+        stack.callback(keyfile.unlink, missing_ok=True)
+        args_server = [binary, "-m", shards[0], "--alias", ALIAS, "--host", "127.0.0.1", "--port", "18081",
+                       "--device", "CUDA0", "--fit", "on", "--fit-target", str(args.reserve_mib),
+                       "-c", str(args.context), "-np", "1", "-b", "128", "-ub", "64",
+                       "--load-mode", "mmap", "--lazy-mode", "on", "-fa", "on", "--jinja",
+                       "--reasoning", "off", "--no-mmproj", "--no-agent", "--no-ui", "--api-key-file", keyfile]
+        log = run / "server.log"
+        server = stack.enter_context(child(args_server, env, log))
+        for _ in range(300):
+            check_running(server, log)
+            try:
+                with request.urlopen(LOCAL + "/health", timeout=2) as response:
+                    if json.load(response).get("status") == "ok":
+                        break
+            except (error.URLError, TimeoutError):
+                pass
+            time.sleep(2)
+        else:
+            raise RuntimeError(f"Local server failed to become ready. See {log}")
+        verify_api(LOCAL, key)
+        if not re.search(r"offloaded [1-9]\d*/\d+ layers to GPU", log.read_text(errors="replace")):
+            raise RuntimeError(f"Missing evidence of GPU layer offload. See {log}")
+        benchmark(binary, key, run, args.min_tps)
+        check_running(server, log)
+        tunnel, url = publish(stack, key, env, run, server) if args.publish else (None, LOCAL)
+        ready = {"model": ALIAS, "base_url": url + "/v1", "key_file": str(keyfile),
+                 "report": str(run / "benchmark.json"), "supervisor_pid": os.getpid()}
+        state = WORK / "ready.json"
+        temp = state.with_suffix(".tmp")
+        temp.write_text(json.dumps(ready, indent=2), encoding="utf-8")
+        temp.replace(state)
+        stack.callback(state.unlink, missing_ok=True)
+        print(json.dumps(ready, indent=2), flush=True)
+        while True:
+            check_running(server, log)
+            if tunnel:
+                check_running(tunnel, run / "tunnel.log")
+            time.sleep(2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--publish", action="store_true", help="start HTTPS tunnel after local checks")
+    parser.add_argument("--min-tps", type=float, default=8, help="minimum median decode tokens/s")
+    parser.add_argument("--context", type=int, default=4096)
+    parser.add_argument("--reserve-mib", type=int, default=768, help="VRAM headroom for automatic placement")
+    parser.add_argument("--stop", action="store_true", help="request orderly shutdown of this checkout's run")
+    args = parser.parse_args()
+    if args.stop:
+        if WORK.is_dir():
+            (WORK / "stop").touch()
+        return
+    if not math.isfinite(args.min_tps) or args.min_tps <= 0 or args.context < 512 or args.reserve_mib < 1:
+        parser.error("use a positive throughput and VRAM margin, and context >= 512")
+    if sys.platform != "win32":
+        parser.error("this launcher requires Windows x64")
+    try:
+        deploy(args)
+    except KeyboardInterrupt:
+        print("Stopped.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

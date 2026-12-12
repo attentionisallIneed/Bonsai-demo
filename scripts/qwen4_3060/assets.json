@@ -1,0 +1,15 @@
+{
+  "model_base": "https://huggingface.co/gerlanss/Qwen4-35B-A3B-OpenUncensored-ExpertsFirst-IQ2-Mixed-GGUF/resolve/bc712525b36a9e6cad1164af14c6e883fadde6a0",
+  "model": [
+    ["Qwen4-35B-A3B-OpenUncensored-3060-ExpertsFirst-00001-of-00003.gguf", 6040266368, "699685c11d49b1e441b47760851f37f21a268b66baa85994d93985c077b357ad"],
+    ["Qwen4-35B-A3B-OpenUncensored-3060-ExpertsFirst-00002-of-00003.gguf", 6026746240, "8933898a8174e67db0a2112a5b557649d718095b41241fc5097a2fe58b555b84"],
+    ["Qwen4-35B-A3B-OpenUncensored-3060-ExpertsFirst-00003-of-00003.gguf", 11520258240, "2b3887a802ff9097163a94182a6364c7a6fc9058fe106f292d0cd4d08dd0970b"]
+  ],
+  "runtime_base": "https://github.com/ggml-org/llama.cpp/releases/download/b13098",
+  "runtime": [
+    ["llama-b13098-bin-win-cuda-12.4-x64.zip", 377014662, "40c89baee4527e60255b8d58d7ebe471c86ddbfac220e85d9ce7815ec3762c48"],
+    ["cudart-llama-bin-win-cuda-12.4-x64.zip", 391443627, "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"]
+  ],
+  "tunnel_base": "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0",
+  "tunnel": ["cloudflared-windows-amd64.exe", 55584112, "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba"]
+}

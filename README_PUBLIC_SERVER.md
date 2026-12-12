@@ -1,5 +1,7 @@
 # Windows 本地与公网服务
 
+RTX 3060 部署 Qwen4 Uncensored、测速和按实测结果发布公网，请使用 [3060 部署指南](QWEN4-3060.md)。
+
 `run_server.bat` 和 `run_server.ps1` 共用 `scripts/start_llama_server.ps1`。
 本地入口默认使用 balanced 配置；标准启动器不指定配置档时仍保留原来的自动内存分档。
 
