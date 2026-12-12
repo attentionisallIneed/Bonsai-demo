@@ -21,6 +21,7 @@ AUTO = "qwen4-auto"
 PRIMARY = "qwen4-5070ti"
 BACKUP = "qwen4-3060"
 CHAT = "/v1/chat/completions"
+MESSAGES = "/v1/messages"
 GATEWAY_KEY = "gateway-test-key"
 AUTH = {"Authorization": f"Bearer {GATEWAY_KEY}"}
 SKILLS = [{"name": "sample", "title": "Sample", "prompt": "Private test prompt"}]
@@ -44,6 +45,8 @@ class ModelServer:
         app.router.add_get("/v1/models", self.handle)
         app.router.add_get("/props", self.handle)
         app.router.add_post(CHAT, self.handle)
+        app.router.add_post(MESSAGES, self.handle)
+        app.router.add_post(MESSAGES + "/count_tokens", self.handle)
         self.server = TestServer(app)
 
     async def handle(self, request):
@@ -64,6 +67,9 @@ class ModelServer:
         self.requests.append(body)
         if self.chat_status != 200:
             return web.json_response({"error": "test failure"}, status=self.chat_status)
+        if request.path == MESSAGES and body.get("stream"):
+            return web.Response(content_type="text/event-stream",
+                                body=b'event: message_stop\ndata: {"type":"message_stop"}\n\n')
         if not body.get("stream"):
             return web.json_response({"model": self.model, "choices": [
                 {"message": {"role": "assistant", "content": self.name}, "finish_reason": "stop"}
@@ -221,6 +227,79 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.primary.requests), 1)
         self.assertEqual((await self.chat(PRIMARY)).status, 503)
         self.assertEqual(len(self.backup.requests), 1)
+
+    async def test_claude_effort_adapted_only_on_3060_after_failover(self):
+        self.primary.chat_status = 503
+        await self.start_gateway()
+        tool_input = {"reasoning_effort": "max", "output_config": {"effort": "max"}}
+        output_format = {"type": "json_schema", "schema": {"type": "object"}}
+        body = {
+            "model": AUTO, "stream": True, "max_tokens": 512,
+            "output_config": {"effort": "max", "format": output_format},
+            "tools": [{"name": "lookup", "input_schema": {"type": "object"}}],
+            "messages": [
+                {"role": "user", "content": "Use max"},
+                {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t1", "name": "lookup", "input": tool_input}]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+            ],
+        }
+        headers = {"x-api-key": GATEWAY_KEY, "anthropic-version": "2023-06-01"}
+        response = await self.client.post(MESSAGES, headers=headers, json=body)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Qwen-Node"], BACKUP)
+        self.assertIn(b"event: message_stop", await response.read())
+        self.assertEqual(self.primary.requests, [{**body, "model": self.primary.model}])
+        self.assertEqual(self.backup.requests, [{
+            **body, "model": self.backup.model, "output_config": {"effort": "xhigh", "format": output_format},
+            "chat_template_kwargs": {"enable_thinking": True},
+        }])
+
+    async def test_openai_effort_with_offline_primary_and_pinned_3060(self):
+        self.primary.online = False
+        await self.start_gateway()
+        for route, effort, expected in ((self.primary.model, "max", "xhigh"), (BACKUP, "max", "xhigh"),
+                                        (AUTO, "medium", "high"), (AUTO, "minimal", "low"),
+                                        (BACKUP, "low", "low"), (AUTO, "high", "high")):
+            with self.subTest(route=route, effort=effort):
+                body = {"model": route, "reasoning_effort": effort,
+                        "messages": [{"role": "user", "content": "max"}]}
+                response = await self.client.post(CHAT, headers=AUTH, json=body)
+                self.assertEqual(response.status, 200)
+                self.assertEqual(self.backup.requests[-1], {**body, "model": self.backup.model,
+                                                            "reasoning_effort": expected,
+                                                            "chat_template_kwargs": {"enable_thinking": True}})
+        self.assertFalse(self.primary.requests)
+
+    async def test_count_tokens_and_explicit_thinking_opt_out(self):
+        await self.start_gateway()
+        for disabled in (False, True):
+            body = {"model": BACKUP, "messages": [{"role": "user", "content": "hi"}],
+                    "output_config": {"effort": "max", "other": 42},
+                    "thinking": {"type": "disabled" if disabled else "adaptive"}}
+            r = await self.client.post(MESSAGES + "/count_tokens", headers=AUTH, json=body)
+            self.assertEqual(r.status, 200)
+            sent = self.backup.requests[-1]
+            self.assertEqual(sent["chat_template_kwargs"]["enable_thinking"], not disabled)
+            self.assertEqual(sent["output_config"], {"other": 42} if disabled else
+                             {"other": 42, "effort": "xhigh"})
+
+    async def test_nested_and_default_effort(self):
+        await self.start_gateway()
+        for options, expected in (
+            ({}, {}),
+            ({"reasoning_effort": "none"}, {"reasoning_effort": "none"}),
+            ({"reasoning": {"effort": "max"}}, {"reasoning": {"effort": "xhigh"},
+                "reasoning_effort": "xhigh", "chat_template_kwargs": {"enable_thinking": True}}),
+            ({"chat_template_kwargs": {"reasoning_effort": "medium", "extra": 1}},
+             {"chat_template_kwargs": {"reasoning_effort": "high", "extra": 1, "enable_thinking": True}}),
+            ({"reasoning_effort": "max", "chat_template_kwargs": {"enable_thinking": False}},
+             {"chat_template_kwargs": {"enable_thinking": False}}),
+        ):
+            body = {"model": BACKUP, "messages": [{"role": "user", "content": "hi"}]}
+            r = await self.client.post(CHAT, headers=AUTH, json={**body, **options})
+            self.assertEqual(r.status, 200)
+            self.assertEqual(self.backup.requests[-1], {**body, "model": self.backup.model, **expected})
 
     async def test_bad_request_is_not_retried(self):
         self.primary.chat_status = 400

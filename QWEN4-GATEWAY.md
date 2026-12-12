@@ -44,6 +44,20 @@ for chunk in response.parse():
 
 无需密钥即可查看 [节点状态](https://llm.fate-gpt.com/gateway/status) 和 [整体健康状态](https://llm.fate-gpt.com/health)。速度来自引擎的解码统计，受输出内容和长度影响。模型列表、推理和 Skills 目录均要求鉴权。原有 `https://llm2.fate-gpt.com/v1` 仍直连 3060，使用它自己的 `api.key`。
 
+### Claude Code 和 CC Switch
+
+使用 CC Switch 的 OpenAI Chat 转换时，选择统一地址 `https://llm.fate-gpt.com/v1` 和 `qwen4-auto`，旧版配置的 `qwen4-35b-a3b` 也会自动选卡。直接使用 Anthropic Messages 协议时，请求路径为 `/v1/messages` 和 `/v1/messages/count_tokens`。直连 `llm2` 会跳过下述网关适配。
+
+3060 的模板只接受 `low`、`high`、`xhigh`，而节点默认关闭思考。请求落到 3060 时，网关同时处理推理强度和本次请求的思考开关。Claude 的 `output_config.effort` 和 OpenAI 的 `reasoning_effort` 采用相同映射。显式禁用思考时优先关闭，未指定强度的普通聊天沿用节点默认设置。5070 Ti 仍由 Basalt 处理原始参数。
+
+| 客户端强度 | 3060 模板 |
+| --- | --- |
+| `minimal`、`low` | `low` |
+| `medium`、`high` | `high` |
+| `max`、`maximum`、`xhigh` | `xhigh` |
+
+切换验收时，可在 5070 Ti 离线、3060 在线的条件下，用原客户端选择 `max`，分别验证短答以及一次工具调用和结果回传。直调统一 API 时可检查响应头 `X-Qwen-Node` 是否为 `qwen4-3060`。客户端代理可能不会透传此响应头，可在其请求记录中核对实际模型 `qwen4-35b-a3b-uncensored`。
+
 ## 运行与维护
 
 3060 无需安装网关或增加隧道，沿用 [3060 部署流程](QWEN4-3060.md)。现有 3060 应保留本机已验证的 64K 窗口和 1 GiB 提示词缓存配置。仓库中通用启动脚本默认 4096，若使用该脚本需要显式指定窗口。下例只设置窗口，缓存限制请沿用节点本机配置。

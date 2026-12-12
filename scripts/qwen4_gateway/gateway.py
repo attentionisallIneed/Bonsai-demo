@@ -12,6 +12,8 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, w
 
 AUTO, PRIMARY, SECONDARY = "qwen4-auto", "qwen4-5070ti", "qwen4-3060"
 NODES = (PRIMARY, SECONDARY)
+QWEN_EFFORT = {"minimal": "low", "low": "low", "medium": "high", "high": "high",
+               "xhigh": "xhigh", "max": "xhigh", "maximum": "xhigh"}
 NO_STORE = {"Cache-Control": "private, no-store"}
 POST_PATHS = (
     "/v1/chat/completions", "/v1/completions", "/v1/responses",
@@ -32,6 +34,43 @@ def context_size(settings):
     # n_ctx_train is the training limit, not the window allocated at startup.
     value = settings.get("n_ctx") if isinstance(settings, dict) else None
     return value if type(value) is int and value > 0 else None
+
+
+def adapt_3060_effort(payload, path):
+    """Reconcile client effort with the Qwen template and the node's reasoning-off default."""
+    kwargs = payload.get("chat_template_kwargs", {})
+    if not isinstance(kwargs, dict):
+        return
+    thinking = payload.get("thinking")
+    disabled = ((isinstance(thinking, dict) and thinking.get("type") == "disabled")
+                or kwargs.get("enable_thinking") is False
+                or payload.get("thinking_budget_tokens") == 0)
+    # Rewrite only request options, never similarly named fields in messages or tool inputs.
+    fields = [(None, "reasoning_effort"), ("chat_template_kwargs", "reasoning_effort")]
+    if path in ("/v1/messages", "/v1/messages/count_tokens"):
+        fields.append(("output_config", "effort"))
+    if path in ("/v1/chat/completions", "/v1/responses"):
+        fields.append(("reasoning", "effort"))
+    found = False
+    for section, field in fields:
+        options = payload.get(section) if section else payload
+        if not isinstance(options, dict) or not isinstance(options.get(field), str):
+            continue
+        effort = QWEN_EFFORT.get(options[field].lower())
+        if not effort:
+            continue
+        found = True
+        if section:
+            options = payload[section] = options.copy()
+        if disabled:
+            options.pop(field)
+        else:
+            options[field] = effort
+            if section == "reasoning" and path == "/v1/chat/completions":
+                payload.setdefault("reasoning_effort", effort)
+    if found:
+        payload["chat_template_kwargs"] = {**payload.get("chat_template_kwargs", {}),
+                                            "enable_thinking": not disabled}
 
 
 def headers(node, request=None):
@@ -208,10 +247,13 @@ class Gateway:
             if route not in (AUTO, name) or (media and name == SECONDARY):
                 continue
             node = self.backends[name]
-            if request.path.startswith("/v1/") or "model" in body:
-                body["model"] = node["model"]
+            payload = body.copy()
+            if request.path.startswith("/v1/") or "model" in payload:
+                payload["model"] = node["model"]
+            if name == SECONDARY:
+                adapt_3060_effort(payload, request.path)
             try:
-                upstream = await self.client.post(node["url"] + request.path, json=body,
+                upstream = await self.client.post(node["url"] + request.path, json=payload,
                                                   headers=headers(node, request), allow_redirects=False)
             except NETWORK_ERRORS:
                 self.online[name] = False
