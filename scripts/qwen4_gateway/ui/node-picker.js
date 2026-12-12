@@ -1,12 +1,11 @@
 // Load before Llama Chat so its API client sees the same fetch as the page.
 (() => {
     const AUTO = 'qwen4-auto';
-    const choices = [
-        [AUTO, '自动选择', '优先使用 5070 Ti，离线时切换到 3060'],
-        ['qwen4-5070ti', 'RTX 5070 Ti', '128K 上下文 · 支持图文'],
-        ['qwen4-3060', 'RTX 3060', '4K 上下文 · 仅支持文本'],
-    ];
-    const names = new Map(choices.map(([id, name]) => [id, name]));
+    const names = new Map([
+        [AUTO, '自动选择'],
+        ['qwen4-5070ti', 'RTX 5070 Ti'],
+        ['qwen4-3060', 'RTX 3060'],
+    ]);
     const storageKey = 'qwen4.gateway.route';
     let route = AUTO;
     try {
@@ -14,7 +13,7 @@
         if (names.has(saved)) route = saved;
     } catch { /* Private browsing can disable storage. */ }
 
-    let lastNode, status, polling = false;
+    let lastNode, status, pageContext, polling = false;
     const send = window.fetch.bind(window);
     const chats = new Set(['/v1/chat/completions', '/v1/completions', '/completion', '/v1/responses', '/v1/messages']);
     const helpers = new Set(['/tokenize', '/detokenize', '/apply-template', '/v1/messages/count_tokens']);
@@ -25,18 +24,32 @@
         const method = (init?.method || request?.method || 'GET').toUpperCase();
         // Mobile Llama Chat has its own model list. Keep it on the single
         // gateway model and expose hardware selection only in this picker.
-        if (method === 'GET' && url.pathname === '/v1/models') {
-            url.pathname = '/models';
-            return send(url, request ? new Request(request, init) : init);
-        }
-        if (method !== 'POST' || !(chats.has(url.pathname) || helpers.has(url.pathname))) return send(input, init);
+        const metadata = method === 'GET' && ['/props', '/models', '/v1/models'].includes(url.pathname);
+        const inference = method === 'POST' && (chats.has(url.pathname) || helpers.has(url.pathname));
+        if (!metadata && !inference) return send(input, init);
         const headers = new Headers(init?.headers ?? request?.headers);
         headers.set('X-Qwen-Route', route);
+        if (url.pathname === '/v1/models') {
+            url.pathname = '/models';
+            return send(url, request ? new Request(request, { ...init, headers }) : { ...init, headers });
+        }
         const response = await send(input, { ...init, headers });
+        if (metadata) {
+            // Llama Chat caches the initial /props in memory. Do not reload a draft
+            // or interrupt an active stream when a later selection changes the limit.
+            if (response.ok && url.pathname === '/props' && !url.searchParams.has('model')) {
+                response.clone().json().then(data => {
+                    pageContext = data.default_generation_settings?.n_ctx;
+                    render();
+                }).catch(() => {});
+            }
+            return response;
+        }
         const node = response.headers.get('X-Qwen-Node');
         if (response.ok && chats.has(url.pathname) && node !== AUTO && names.has(node)) {
             lastNode = node;
             render();
+            if (route === AUTO && status?.preferred !== node) refresh();
         }
         return response; // Never read, clone or buffer the SSE stream.
     };
@@ -56,13 +69,13 @@
         <header><h2 id="qwen-node-title">选择推理节点</h2><button type="button" aria-label="关闭">×</button></header>
         <p>下次请求生效。手动指定后不自动切换。</p>
         <div></div>
-        <footer><b></b>图片仅限 5070 Ti。速度为近期实测。</footer>`;
+        <footer><b></b><em></em>速度为节点最近实测值。</footer>`;
     const buttons = new Map();
-    for (const [id, title, detail] of choices) {
+    for (const [id, title] of names) {
         const option = document.createElement('button');
         option.type = 'button';
         option.dataset.route = id;
-        option.innerHTML = `<strong>${title}</strong><span></span><small>${detail}</small>`;
+        option.innerHTML = `<strong>${title}</strong><span></span><small></small>`;
         option.onclick = () => {
             route = id;
             try { localStorage.setItem(storageKey, route); } catch { /* Keep the in-memory choice. */ }
@@ -87,6 +100,16 @@
 
     const node = id => status?.nodes.find(item => item?.id === id);
     const shortName = id => names.get(id)?.replace('RTX ', '');
+    function contextLabel(size) {
+        if (!Number.isSafeInteger(size) || size < 1) return '';
+        return size % 1024 === 0 ? (size / 1024) + 'K' : size.toLocaleString() + ' tokens';
+    }
+    function details(info) {
+        const limit = contextLabel(info?.n_ctx);
+        const prefix = info?.online === false ? '上次 ' : '';
+        const media = info?.vision === true ? '支持图文' : info?.vision === false ? '仅支持文本' : '';
+        return [limit ? prefix + limit + ' 上下文' : '上下文未知', media].filter(Boolean).join(' · ');
+    }
     function speed(id) {
         const tps = node(id)?.decode_tps;
         return Number.isFinite(tps) && tps > 0 ? tps.toFixed(1) + ' t/s' : '';
@@ -100,11 +123,17 @@
             button.querySelector('span').textContent = online == null ? '状态未知'
                 : !online ? (id === AUTO ? '暂无可用节点' : '离线')
                 : id === AUTO ? '首选 ' + shortName(preferred) : ['在线', speed(id)].filter(Boolean).join(' · ');
+            button.querySelector('small').textContent = id === AUTO
+                ? '优先使用 5070 Ti，离线时切换到 3060' : details(node(id));
         }
         const current = route === AUTO ? preferred : route;
         const state = buttons.get(route).dataset.state;
+        const size = node(current)?.n_ctx;
+        const limit = state === 'online' ? contextLabel(size) : '';
+        const stale = limit && contextLabel(pageContext) && size !== pageContext;
         let label = route === AUTO ? '自动' : names.get(route);
-        if (route === AUTO && current && !lastNode) label += ' · ' + shortName(current);
+        if (route === AUTO && current && lastNode !== current) label += ' · ' + shortName(current);
+        if (limit) label += ' · ' + limit;
         if (state === 'offline') label += ' · 离线';
         if (state === 'unknown') label += ' · 状态未知';
         trigger.dataset.state = state;
@@ -114,6 +143,8 @@
             : state === 'online' ? speed(current) : '';
         trigger.querySelector('small').textContent = recent;
         dialog.querySelector('footer b').textContent = lastNode ? '最近响应来自 ' + names.get(lastNode) : '';
+        dialog.querySelector('footer em').textContent = stale
+            ? `当前上限为 ${limit}。页面计数器可能仍显示 ${contextLabel(pageContext)}，保存草稿后刷新即可同步。` : '';
         trigger.title = ['选择推理节点', label, recent].filter(Boolean).join(' · ');
         trigger.setAttribute('aria-label', trigger.title);
     }

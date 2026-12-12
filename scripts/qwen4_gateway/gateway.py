@@ -12,7 +12,6 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, w
 
 AUTO, PRIMARY, SECONDARY = "qwen4-auto", "qwen4-5070ti", "qwen4-3060"
 NODES = (PRIMARY, SECONDARY)
-CONTEXT = {PRIMARY: 131072, SECONDARY: 4096}
 NO_STORE = {"Cache-Control": "private, no-store"}
 POST_PATHS = (
     "/v1/chat/completions", "/v1/completions", "/v1/responses",
@@ -20,12 +19,19 @@ POST_PATHS = (
     "/tokenize", "/detokenize", "/apply-template",
 )
 NETWORK_ERRORS = (ClientError, asyncio.TimeoutError)
+PROBE_ERRORS = NETWORK_ERRORS + (KeyError, AttributeError, TypeError, ValueError)
 UI = Path(__file__).with_name("ui")
 
 
 def error(status, message):
     return web.json_response({"error": {"message": message, "code": status,
                                         "type": "gateway_error"}}, status=status, headers=NO_STORE)
+
+
+def context_size(settings):
+    # n_ctx_train is the training limit, not the window allocated at startup.
+    value = settings.get("n_ctx") if isinstance(settings, dict) else None
+    return value if type(value) is int and value > 0 else None
 
 
 def headers(node, request=None):
@@ -81,6 +87,7 @@ class Gateway:
         self.shell = html.replace("</head>", '<link rel="stylesheet" href="/gateway-ui/node-picker.css">'
                                   '<script src="/gateway-ui/node-picker.js"></script></head>', 1)
         self.online = {}
+        self.contexts = {}
         self.speeds = {}
         self.lock = asyncio.Lock()
         self.checked = float("-inf")
@@ -100,16 +107,29 @@ class Gateway:
 
         try:
             health, models = await asyncio.gather(get("/health"), get("/v1/models"))
-            return (health.get("status") == "ok" and health.get("loaded", True) and
-                    any(m["id"] == node["model"] for m in models["data"]))
-        except NETWORK_ERRORS + (KeyError, AttributeError, TypeError, ValueError):
-            return False
+            model = next((m for m in models["data"] if m.get("id") == node["model"]), None)
+            if not model or health.get("status") != "ok" or not health.get("loaded", True):
+                return False, None
+        except PROBE_ERRORS:
+            return False, None
+
+        size = context_size(model.get("meta"))
+        if size is None:
+            try:
+                props = await get("/props")
+                size = context_size(props.get("default_generation_settings"))
+            except PROBE_ERRORS:
+                pass  # Optional metadata must not disable a healthy inference node.
+        return True, size
 
     async def available(self):
         async with self.lock:
             if time.monotonic() - self.checked >= 3:
                 states = await asyncio.gather(*(self.probe(self.backends[n]) for n in NODES))
-                self.online = dict(zip(NODES, states))
+                for name, (online, size) in zip(NODES, states):
+                    self.online[name] = online
+                    if online:
+                        self.contexts[name] = size
                 self.checked = time.monotonic()
         return [name for name in NODES if self.online[name]]
 
@@ -120,7 +140,8 @@ class Gateway:
                                      status=200 if active else 503, headers=NO_STORE)
         return web.json_response({
             "preferred": next(iter(active), None),
-            "nodes": [{"id": n, "online": n in active, "decode_tps": self.speeds.get(n)}
+            "nodes": [{"id": n, "online": n in active, "decode_tps": self.speeds.get(n),
+                       "n_ctx": self.contexts.get(n), "vision": n == PRIMARY}
                       for n in NODES],
         }, headers=NO_STORE)
 
@@ -137,11 +158,19 @@ class Gateway:
             return web.Response(body=self.catalog, content_type="application/json", headers=NO_STORE)
         active = await self.available()
         default = next(iter(active), PRIMARY)
+        # The single-model web client can pin a node without changing the model ID.
+        if request.path in ("/props", "/models"):
+            route = request.headers.get("X-Qwen-Route", AUTO)
+            route = self.aliases.get(route, route)
+            if route in NODES:
+                default = route
+            elif route != AUTO:
+                return error(404, "Unknown inference route")
         if request.path == "/props":
             # Keep the chat client in single-model mode, even without any GPUs.
             return web.json_response({
                 "model_path": AUTO, "model_alias": AUTO, "role": "model", "total_slots": 1,
-                "default_generation_settings": {"n_ctx": CONTEXT[default], "params": {}},
+                "default_generation_settings": {"n_ctx": self.contexts.get(default), "params": {}},
                 "modalities": {"vision": default == PRIMARY, "video": False},
                 "chat_template_caps": {"supports_tools": True},
                 "is_sleeping": False,
@@ -152,7 +181,7 @@ class Gateway:
             route = self.aliases.get(model, model)
             target = default if route == AUTO else route
             data.append({"id": model, "object": "model", "created": 0, "owned_by": "qwen",
-                         "meta": {"n_ctx": CONTEXT[target]},
+                         "meta": {"n_ctx": self.contexts.get(target)},
                          "architecture": {"input_modalities": ["text", "image"] if target == PRIMARY else ["text"]},
                          "status": {"value": "loaded" if target in active else "unloaded"}})
         return web.json_response({"object": "list", "data": data}, headers=NO_STORE)

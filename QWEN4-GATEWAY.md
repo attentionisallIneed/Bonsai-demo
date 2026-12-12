@@ -10,9 +10,9 @@
 
 | 模型名 | 路由 | 输入 |
 | --- | --- | --- |
-| `qwen4-auto` | 默认优先 5070 Ti，离线时选 3060 | 降级到 3060 后仅支持 4096 token 的文本上下文 |
-| `qwen4-5070ti` | 固定 5070 Ti，离线返回 503 | 131072 token，支持图片 |
-| `qwen4-3060` | 固定 3060，离线返回 503 | 4096 token，仅文本 |
+| `qwen4-auto` | 每次请求优先 5070 Ti，离线时选 3060，恢复后自动回切 | 若要两机都能接手，使用纯文本并为输出预留空间，按两机较小的窗口规划 |
+| `qwen4-5070ti` | 固定 5070 Ti，离线返回 503 | 当前为 131072 token，支持图片 |
+| `qwen4-3060` | 固定 3060，离线返回 503 | 当前为 65536 token，仅文本 |
 
 原模型名 `qwen4-35b-a3b` 兼容自动模式，`qwen4-35b-a3b-uncensored` 固定 3060。请求头 `X-Qwen-Route` 可覆盖请求体中的 `model`。响应头 `X-Qwen-Node` 给出实际节点，流式正文和 `timings` 保留推理引擎原始内容。下面的示例从环境变量读取密钥。
 
@@ -21,7 +21,7 @@ import os
 from openai import OpenAI
 
 client = OpenAI(base_url="https://llm.fate-gpt.com/v1",
-                api_key=os.environ["QWEN_API_KEY"], max_retries=0)
+                api_key=os.environ["QWEN_API_KEY"], max_retries=0, timeout=900)
 response = client.chat.completions.with_raw_response.create(
     model="qwen4-auto", stream=True,
     messages=[{"role": "user", "content": "用一句话介绍杭州。"}],
@@ -32,16 +32,24 @@ for chunk in response.parse():
         print(chunk.choices[0].delta.content or "", end="", flush=True)
 ```
 
-网关并行检查两台机器的 `/health` 和带密钥的 `/v1/models`，结果最多缓存 3 秒。自动模式遇到连接错误、上游 5xx 或后端鉴权失败时可改走另一台。开始向客户端回传响应后不会重放请求。固定模式不会改用其他节点。图片请求不会发送给 3060，超过窗口的长对话应指定 5070 Ti。不同引擎支持的参数及输出可能不同。
+网关并行检查两台机器的 `/health` 和带密钥的 `/v1/models`，结果最多缓存 3 秒。自动模式遇到连接错误、上游 5xx 或后端鉴权失败时可改走另一台。网关一旦接收并开始转发成功响应的 HTTP 响应头，即使首字还没到达，也不会重放该请求。手动选择固定节点、请求参数错误或上游返回 429 时不会自动改用另一台。图片请求不会发送给 3060。
+
+### 上下文和连续对话
+
+窗口随节点配置更新。网关读取对应运行模型的 `meta.n_ctx`，缺失时查询节点的 `/props.default_generation_settings.n_ctx`。训练上限 `n_ctx_train` 不参与计算。`/gateway/status` 的 `nodes[].n_ctx` 给出各节点窗口，未知时为 `null`，离线时可能保留上次读数。`/v1/models` 中的自动模型反映当前首选节点，手动模型反映各自节点。
+
+网页输入框上方的选择器显示实际窗口，每 15 秒刷新一次状态。切换节点时，原生聊天计数器可能仍显示页面加载时的值。此时以选择器为准，保存草稿后刷新页面可同步计数器。网页在请求 `/props` 和 `/models` 时附带所选路由。
+
+聊天网页会带上对话历史。API 客户端也需要在每次请求的 `messages` 中携带必要历史。两台机器不共享推理缓存，切换后的首轮长文可能需要重新预填充。3060 实测接近 64K 的首次输入等待约 275 秒，建议使用流式输出，客户端超时可设为 900 秒。网关的上游读取空闲超时为 600 秒。长文连续追问若要优先复用缓存，可手动固定 3060。两台引擎支持的参数及输出可能不同。
 
 无需密钥即可查看 [节点状态](https://llm.fate-gpt.com/gateway/status) 和 [整体健康状态](https://llm.fate-gpt.com/health)。速度来自引擎的解码统计，受输出内容和长度影响。模型列表、推理和 Skills 目录均要求鉴权。原有 `https://llm2.fate-gpt.com/v1` 仍直连 3060，使用它自己的 `api.key`。
 
 ## 运行与维护
 
-3060 无需安装网关或增加隧道，沿用 [3060 部署流程](QWEN4-3060.md)。重启后在 3060 专用仓库目录运行原命令即可。
+3060 无需安装网关或增加隧道，沿用 [3060 部署流程](QWEN4-3060.md)。现有 3060 应保留本机已验证的 64K 窗口和 1 GiB 提示词缓存配置。仓库中通用启动脚本默认 4096，若使用该脚本需要显式指定窗口。下例只设置窗口，缓存限制请沿用节点本机配置。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\qwen4_3060\start.ps1 -Publish
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\qwen4_3060\start.ps1 -Publish -Context 65536
 ```
 
 两条 FRP 分别映射到宿主机网桥的 18080 和 18081。统一网关仅绑定 `172.17.0.1:18882`，由 Docker 中的 Caddy 终止 HTTPS。两个域名均为 DNS only。保留 `llm2` 的现有站点和 18081 访问限制。以下是 `llm` 站点配置，更新前应备份并验证 Caddyfile，保留其他站点。Caddyfile 若为单文件绑定挂载，应写回原文件后在容器内执行 reload。

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 try:
     from aiohttp import ClientPayloadError, ClientTimeout, web
@@ -31,6 +32,8 @@ class ModelServer:
         self.model = model
         self.key = f"test-key-for-{name}"
         self.online = True
+        self.meta = {"n_ctx": 131072 if name == PRIMARY else 65536, "n_ctx_train": 1048576}
+        self.props_ctx = self.meta["n_ctx"]
         self.chat_status = 200
         self.interrupt_stream = False
         self.finish_stream = asyncio.Event()
@@ -39,6 +42,7 @@ class ModelServer:
         app = web.Application()
         app.router.add_get("/health", self.handle)
         app.router.add_get("/v1/models", self.handle)
+        app.router.add_get("/props", self.handle)
         app.router.add_post(CHAT, self.handle)
         self.server = TestServer(app)
 
@@ -52,7 +56,9 @@ class ModelServer:
         if auth != f"Bearer {self.key}":
             return web.json_response({"error": "invalid key"}, status=401)
         if request.path == "/v1/models":
-            return web.json_response({"object": "list", "data": [{"id": self.model}]})
+            return web.json_response({"object": "list", "data": [{"id": self.model, "meta": self.meta}]})
+        if request.path == "/props":
+            return web.json_response({"default_generation_settings": {"n_ctx": self.props_ctx}})
 
         body = await request.json()
         self.requests.append(body)
@@ -147,6 +153,57 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.chat()).headers["X-Qwen-Node"], BACKUP)
         self.assertEqual((await self.chat(PRIMARY)).status, 503)
         self.assertEqual(len(self.backup.requests), 1)
+
+    async def test_runtime_context_and_browser_selection(self):
+        self.backup.props_ctx = 8192  # Model metadata takes priority when present.
+        await self.start_gateway()
+        status = await (await self.client.get("/gateway/status")).json()
+        self.assertEqual({n["id"]: (n["n_ctx"], n["vision"]) for n in status["nodes"]},
+                         {PRIMARY: (131072, True), BACKUP: (65536, False)})
+        for route, expected in ((BACKUP, 65536), (PRIMARY, 131072), (AUTO, 131072)):
+            with self.subTest(route=route):
+                headers = {**AUTH, "X-Qwen-Route": route}
+                props = await (await self.client.get("/props", headers=headers)).json()
+                self.assertEqual(props["default_generation_settings"]["n_ctx"], expected)
+                self.assertEqual(props["modalities"]["vision"], route != BACKUP)
+                models = await (await self.client.get("/models", headers=headers)).json()
+                self.assertEqual(models["data"][0]["meta"]["n_ctx"], expected)
+        models = await (await self.client.get("/v1/models", headers=AUTH)).json()
+        contexts = {m["id"]: m["meta"]["n_ctx"] for m in models["data"]}
+        self.assertEqual(contexts[BACKUP], 65536)
+        self.assertEqual(contexts[self.backup.model], 65536)
+
+    async def test_context_tracks_failover_reconfiguration_and_recovery(self):
+        await self.start_gateway()
+        # Advance only the gateway's cache clock, leaving the asyncio loop clock alone.
+        with patch("scripts.qwen4_gateway.gateway.time") as clock:
+            clock.monotonic.return_value = 0
+
+            async def check_auto(node, expected):
+                clock.monotonic.return_value += 10
+                props = await (await self.client.get("/props", headers=AUTH)).json()
+                self.assertEqual(props["default_generation_settings"]["n_ctx"], expected)
+                self.assertEqual((await self.chat()).headers["X-Qwen-Node"], node)
+
+            await check_auto(PRIMARY, 131072)
+            self.primary.online = False
+            await check_auto(BACKUP, 65536)
+            # The reconfigured engine exposes only n_ctx_train in /v1/models.
+            del self.backup.meta["n_ctx"]
+            self.backup.props_ctx = 32768
+            await check_auto(BACKUP, 32768)
+            self.primary.online = True
+            await check_auto(PRIMARY, 131072)
+
+    async def test_unknown_context_keeps_healthy_node_available(self):
+        self.primary.online = False
+        del self.backup.meta["n_ctx"]
+        self.backup.props_ctx = None
+        await self.start_gateway()
+        status = await (await self.client.get("/gateway/status")).json()
+        self.assertEqual(status["preferred"], BACKUP)
+        self.assertIsNone(next(n["n_ctx"] for n in status["nodes"] if n["id"] == BACKUP))
+        self.assertEqual((await self.chat()).headers["X-Qwen-Node"], BACKUP)
 
     async def test_both_offline_web_and_skills_still_available(self):
         self.primary.online = self.backup.online = False

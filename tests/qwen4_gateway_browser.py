@@ -29,6 +29,7 @@ async def exercise(context, url, primary, backup):
     await expect(trigger).to_be_in_viewport()
     await expect(trigger).to_have_attribute("data-route", AUTO)
     await expect(trigger).to_have_attribute("data-state", "online")
+    await expect(trigger).to_contain_text("128K")
     await page.locator("[data-chat-skills]").click()
     await page.locator('[data-skill-name="sample"]:visible').click()
 
@@ -46,16 +47,29 @@ async def exercise(context, url, primary, backup):
     await chat("automatic", AUTO, primary)
     await expect(trigger).to_contain_text("5070 Ti")
     await trigger.click()
-    await page.locator(f'#qwen-node-dialog [data-route="{BACKUP}"]').click()
-    await page.reload()
+    choice = page.locator(f'#qwen-node-dialog [data-route="{BACKUP}"]')
+    await expect(choice).to_contain_text("64K")
+    await choice.click()
+    await expect(trigger).to_contain_text("64K")
+    async with page.expect_response(lambda r: "/props" in r.url and r.status == 200) as loaded:
+        await page.reload()
+    props = await loaded.value
+    assert props.request.headers["x-qwen-route"] == BACKUP
+    assert (await props.json())["default_generation_settings"]["n_ctx"] == 65536
     await expect(trigger).to_have_attribute("data-route", BACKUP)
     await chat("manual", BACKUP, backup)
     await trigger.click()
     await expect(page.locator("#qwen-node-dialog footer")).to_contain_text("RTX 3060")
     await page.locator(f'#qwen-node-dialog [data-route="{AUTO}"]').click()
+    await expect(trigger).to_contain_text("128K")
     primary.chat_status = 503
     await chat("fallback", AUTO, backup)
     await expect(trigger).to_contain_text("最近 3060")
+    await expect(trigger).to_contain_text("64K")
+    primary.chat_status = 200
+    await asyncio.sleep(3.1)  # Expire the gateway health cache without reloading the page.
+    await chat("recovered", AUTO, primary)
+    await expect(trigger).to_contain_text("128K")
 
 
 async def main():

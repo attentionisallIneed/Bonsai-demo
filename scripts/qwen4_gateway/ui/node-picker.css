@@ -92,6 +92,7 @@
 }
 #qwen-node-dialog p { margin-top: 6px; }
 #qwen-node-dialog footer b:not(:empty) { display: block; margin-bottom: 4px; font-weight: 550; }
+#qwen-node-dialog footer em:not(:empty) { display: block; margin-bottom: 4px; font-style: normal; color: var(--node-accent); }
 #qwen-node-dialog div { display: grid; gap: 8px; margin: 16px 0; }
 #qwen-node-dialog [data-route] {
     display: grid;
