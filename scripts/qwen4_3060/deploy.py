@@ -27,7 +27,7 @@ MODELS = ROOT / "models/qwen4-3060"
 ASSETS = json.loads((HERE / "assets.json").read_text())
 ALIAS = "qwen4-35b-a3b-uncensored"
 LOCAL = "http://127.0.0.1:18081"
-PUBLIC = "https://llm3060.fate-gpt.com"
+PUBLIC = "https://llm2.fate-gpt.com"
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
