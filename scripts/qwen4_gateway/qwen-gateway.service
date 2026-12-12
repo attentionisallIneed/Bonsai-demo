@@ -1,0 +1,23 @@
+[Unit]
+Description=Qwen4 Chat and FRP inference gateway
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/qwen-gateway
+Environment=PYTHONPATH=/opt/qwen-gateway/lib
+LoadCredential=config.json:/etc/qwen-gateway/config.json
+LoadCredential=catalog.json:/etc/qwen-gateway/catalog.json
+ExecStart=/usr/bin/python3 -B /opt/qwen-gateway/gateway.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

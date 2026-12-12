@@ -1,0 +1,231 @@
+"""Two loopback model servers exercise the gateway without a GPU or public credentials."""
+import asyncio
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+try:
+    from aiohttp import ClientPayloadError, ClientTimeout, web
+    from aiohttp.test_utils import TestClient, TestServer
+except ModuleNotFoundError as exc:
+    if exc.name != "aiohttp":
+        raise
+    raise unittest.SkipTest("Install aiohttp to run the Qwen4 gateway tests") from exc
+
+from scripts.qwen4_gateway.gateway import create_app, last_speed
+
+
+AUTO = "qwen4-auto"
+PRIMARY = "qwen4-5070ti"
+BACKUP = "qwen4-3060"
+CHAT = "/v1/chat/completions"
+GATEWAY_KEY = "gateway-test-key"
+AUTH = {"Authorization": f"Bearer {GATEWAY_KEY}"}
+SKILLS = [{"name": "sample", "title": "Sample", "prompt": "Private test prompt"}]
+
+
+class ModelServer:
+    def __init__(self, name, model):
+        self.name = name
+        self.model = model
+        self.key = f"test-key-for-{name}"
+        self.online = True
+        self.chat_status = 200
+        self.interrupt_stream = False
+        self.finish_stream = asyncio.Event()
+        self.requests = []
+        self.received_keys = []
+        app = web.Application()
+        app.router.add_get("/health", self.handle)
+        app.router.add_get("/v1/models", self.handle)
+        app.router.add_post(CHAT, self.handle)
+        self.server = TestServer(app)
+
+    async def handle(self, request):
+        auth = request.headers.get("Authorization")
+        self.received_keys.append(auth)
+        if not self.online:
+            return web.json_response({"error": "unavailable"}, status=503)
+        if request.path == "/health":
+            return web.json_response({"status": "ok"})
+        if auth != f"Bearer {self.key}":
+            return web.json_response({"error": "invalid key"}, status=401)
+        if request.path == "/v1/models":
+            return web.json_response({"object": "list", "data": [{"id": self.model}]})
+
+        body = await request.json()
+        self.requests.append(body)
+        if self.chat_status != 200:
+            return web.json_response({"error": "test failure"}, status=self.chat_status)
+        if not body.get("stream"):
+            return web.json_response({"model": self.model, "choices": [
+                {"message": {"role": "assistant", "content": self.name}, "finish_reason": "stop"}
+            ]})
+
+        stream = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await stream.prepare(request)
+        chunk = {"model": self.model, "choices": [{"index": 0, "delta": {"content": self.name}}]}
+        await stream.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        # Only release the tail after the client has read the first event.
+        await self.finish_stream.wait()
+        if self.interrupt_stream:
+            request.transport.close()
+        else:
+            await stream.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n')
+            await stream.write(b"data: [DONE]\n\n")
+        return stream
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.web_root = Path(folder.name) / "web"
+        self.web_root.mkdir()
+        (self.web_root / "index.html").write_text("<html><head></head><body>Chat</body></html>")
+        self.catalog = Path(folder.name) / "catalog.json"
+        self.catalog.write_text(json.dumps(SKILLS))
+        self.primary = ModelServer(PRIMARY, "qwen4-35b-a3b")
+        self.backup = ModelServer(BACKUP, "qwen4-35b-a3b-uncensored")
+        self.backends = {}
+        for node in (self.primary, self.backup):
+            await node.server.start_server()
+            self.addAsyncCleanup(node.server.close)
+            self.backends[node.name] = {"url": str(node.server.make_url("/")).rstrip("/"),
+                                        "key": node.key, "model": node.model}
+
+    async def start_gateway(self):
+        app = create_app(self.backends, GATEWAY_KEY, self.web_root, self.catalog)
+        self.client = TestClient(TestServer(app), timeout=ClientTimeout(total=5))
+        self.addAsyncCleanup(self.client.close)
+        await self.client.start_server()
+
+    async def chat(self, model=AUTO, stream=False, headers=AUTH):
+        body = {"model": model, "messages": [{"role": "user", "content": "Hello"}], "stream": stream}
+        return await self.client.post(CHAT, json=body, headers=headers)
+
+    async def test_authentication_and_model_list(self):
+        await self.start_gateway()
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            for path in ("/v1/models", "/api/chat-skills"):
+                self.assertEqual((await self.client.get(path, headers=headers)).status, 401)
+            self.assertEqual((await self.chat(headers=headers)).status, 401)
+        self.assertFalse(self.primary.requests or self.backup.requests)
+        response = await self.client.get("/v1/models", headers=AUTH)
+        self.assertEqual(response.status, 200)
+        models = {m["id"] for m in (await response.json())["data"]}
+        self.assertTrue({AUTO, PRIMARY, BACKUP}.issubset(models))
+
+    async def test_automatic_manual_and_legacy_routes(self):
+        await self.start_gateway()
+        for model, node, headers in ((AUTO, self.primary, AUTH),
+                                     (BACKUP, self.backup, AUTH),
+                                     (self.primary.model, self.primary, AUTH),
+                                     (self.primary.model, self.backup, {**AUTH, "X-Qwen-Route": BACKUP})):
+            with self.subTest(model=model, node=node.name):
+                response = await self.chat(model, headers=headers)
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers["X-Qwen-Node"], node.name)
+                self.assertEqual((await response.json())["choices"][0]["message"]["content"], node.name)
+                self.assertEqual(node.requests[-1]["model"], node.model)
+        for node in (self.primary, self.backup):
+            self.assertEqual(len(node.requests), 2)
+            self.assertNotIn(AUTH["Authorization"], node.received_keys)
+            self.assertIn(f"Bearer {node.key}", node.received_keys)
+
+    async def test_offline_primary(self):
+        self.primary.online = False
+        await self.start_gateway()
+        self.assertEqual((await self.client.get("/health")).status, 200)
+        response = await self.client.get("/gateway/status")
+        info = await response.json()
+        self.assertEqual(info["preferred"], BACKUP)
+        self.assertEqual({n["id"]: n["online"] for n in info["nodes"]}, {PRIMARY: False, BACKUP: True})
+        for node in (self.primary, self.backup):
+            self.assertNotIn(node.key, json.dumps(info))
+        self.assertEqual((await self.chat()).headers["X-Qwen-Node"], BACKUP)
+        self.assertEqual((await self.chat(PRIMARY)).status, 503)
+        self.assertEqual(len(self.backup.requests), 1)
+
+    async def test_both_offline_web_and_skills_still_available(self):
+        self.primary.online = self.backup.online = False
+        await self.start_gateway()
+        self.assertEqual((await self.client.get("/health")).status, 503)
+        self.assertEqual((await self.chat()).status, 503)
+        self.assertIn("Chat", await (await self.client.get("/")).text())
+        catalog = await self.client.get("/api/chat-skills", headers=AUTH)
+        self.assertEqual(await catalog.json(), SKILLS)
+
+    async def test_unavailable_before_generation_switches_only_in_auto(self):
+        self.primary.chat_status = 503
+        await self.start_gateway()
+        self.assertEqual((await self.chat()).headers["X-Qwen-Node"], BACKUP)
+        self.assertEqual(len(self.primary.requests), 1)
+        self.assertEqual((await self.chat(PRIMARY)).status, 503)
+        self.assertEqual(len(self.backup.requests), 1)
+
+    async def test_bad_request_is_not_retried(self):
+        self.primary.chat_status = 400
+        await self.start_gateway()
+        self.assertEqual((await self.chat()).status, 400)
+        self.assertFalse(self.backup.requests)
+
+    async def test_image_input_is_not_sent_to_text_only_node(self):
+        self.primary.online = False
+        await self.start_gateway()
+        body = {"messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]}]}
+        for route, status in ((AUTO, 503), (BACKUP, 400)):
+            response = await self.client.post(CHAT, headers=AUTH, json={**body, "model": route})
+            self.assertEqual(response.status, status)
+        self.assertFalse(self.backup.requests)
+
+    async def test_browser_login_and_private_paths(self):
+        await self.start_gateway()
+        self.assertEqual((await self.client.get("/props")).status, 401)
+        props = await (await self.client.get("/props", headers=AUTH)).json()
+        self.assertEqual(props["model_alias"], AUTO)
+        models = await (await self.client.get("/models", headers=AUTH)).json()
+        self.assertEqual([item["id"] for item in models["data"]], [AUTO])
+        self.assertIn("/gateway-ui/node-picker.js", await (await self.client.get("/")).text())
+        for path in ("/catalog.json", "/..%2Fcatalog.json", "/gateway-ui/..%2Fgateway.py",
+                     "/api/chat-skills/", "/v1/slots"):
+            self.assertEqual((await self.client.get(path)).status, 404)
+        self.assertEqual((await self.chat("unknown")).status, 404)
+        self.assertFalse(self.backup.requests or self.primary.requests)
+
+    def test_timings_from_both_engines(self):
+        body = b'{"timings":{"generated":10,"decode_ms":250}}'
+        self.assertEqual(last_speed(body, False), 40)
+        stream = b'data: {"timings":{"predicted_per_second":50.123}}\n\ndata: [DONE]\n\n'
+        self.assertEqual(last_speed(stream, True), 50.12)
+        self.assertIsNone(last_speed(b'data: [DONE]', True))
+
+    async def read_first_event(self):
+        await self.start_gateway()
+        try:
+            response = await self.chat(stream=True)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.content_type, "text/event-stream")
+            initial = await response.content.readuntil(b"\n\n")
+            self.assertIn(PRIMARY.encode(), initial)
+            return response
+        finally:
+            self.primary.finish_stream.set()
+            self.backup.finish_stream.set()
+
+    async def test_first_event_arrives_before_done(self):
+        response = await self.read_first_event()
+        self.assertIn(b"data: [DONE]", await response.read())
+
+    async def test_interrupted_stream_never_replays_on_backup(self):
+        self.primary.interrupt_stream = True
+        response = await self.read_first_event()
+        try:
+            tail = await response.read()
+        except ClientPayloadError:
+            pass  # The gateway closed the partial chunked response.
+        else:
+            self.assertNotIn(BACKUP.encode(), tail)
+        self.assertFalse(self.backup.requests)

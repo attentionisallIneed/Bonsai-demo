@@ -1,5 +1,7 @@
 # Windows 本地与公网服务
 
+双机共用的聊天网页、OpenAI 兼容 API、自动切换与手动选卡见 [Qwen4 统一入口](QWEN4-GATEWAY.md)。
+
 RTX 3060 部署 Qwen4 Uncensored、测速和按实测结果发布公网，请使用 [3060 部署指南](QWEN4-3060.md)。
 
 `run_server.bat` 和 `run_server.ps1` 共用 `scripts/start_llama_server.ps1`。

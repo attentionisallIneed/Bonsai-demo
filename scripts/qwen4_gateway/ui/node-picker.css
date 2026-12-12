@@ -1,0 +1,125 @@
+#qwen-node-picker, #qwen-node-dialog {
+    --node-accent: #036b58;
+    --node-selected: #e3f6ee;
+    --node-line: var(--line-field, #e6e6e6);
+    color: var(--fg-default, #181818);
+    background: var(--surface-page, white);
+    border: 1px solid var(--node-line);
+    font-variant-numeric: tabular-nums;
+}
+.dark #qwen-node-picker, .dark #qwen-node-dialog {
+    --node-accent: #8ce0c2;
+    --node-selected: #163e35;
+}
+#qwen-node-picker, #qwen-node-dialog button { cursor: pointer; }
+#qwen-node-picker:focus-visible, #qwen-node-dialog button:focus-visible {
+    outline: 2px solid var(--node-accent);
+    outline-offset: 2px;
+}
+#qwen-node-picker {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    gap: 8px;
+    flex: none;
+    margin: 0 0 8px;
+    padding: 0 10px 0 13px;
+    border-radius: 999px;
+    min-height: 32px;
+    max-width: 100%;
+    font-size: 13px;
+    line-height: 1.25;
+    white-space: nowrap;
+    font-weight: 500;
+    box-shadow: 0 1px 3px #0001;
+}
+#qwen-node-picker small {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: .72;
+    border-left: 1px solid var(--node-line);
+    padding-left: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#qwen-node-picker small:empty { display: none; }
+#qwen-node-picker svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+#qwen-node-picker::before, #qwen-node-dialog [data-state] span::before {
+    content: '';
+    display: inline-block;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--node-dot, #929292);
+}
+#qwen-node-picker[data-state=online], #qwen-node-dialog [data-state=online] { --node-dot: #12a579; }
+#qwen-node-picker[data-state=offline], #qwen-node-dialog [data-state=offline] { --node-dot: #e78838; }
+#qwen-node-dialog {
+    width: min(410px, calc(100vw - 24px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 20px;
+    border-radius: 22px;
+    box-shadow: 0 20px 60px #0002;
+    text-align: left;
+    overflow: auto;
+}
+#qwen-node-dialog::backdrop { background: rgb(18 24 31 / 32%); backdrop-filter: blur(3px); }
+#qwen-node-dialog header { display: flex; align-items: center; justify-content: space-between; }
+#qwen-node-dialog header button {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: 23px;
+    line-height: 1;
+    background: var(--surface-muted, #f4f4f4);
+}
+#qwen-node-dialog h2 { font-size: 19px; font-weight: 650; }
+#qwen-node-dialog p, #qwen-node-dialog footer, #qwen-node-dialog small {
+    font-size: 13px;
+    line-height: 1.55;
+    opacity: .75;
+}
+#qwen-node-dialog p { margin-top: 6px; }
+#qwen-node-dialog footer b:not(:empty) { display: block; margin-bottom: 4px; font-weight: 550; }
+#qwen-node-dialog div { display: grid; gap: 8px; margin: 16px 0; }
+#qwen-node-dialog [data-route] {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 8px;
+    align-items: center;
+    padding: 12px 14px;
+    text-align: left;
+    border-radius: 14px;
+    border: 1px solid var(--node-line);
+}
+#qwen-node-dialog [aria-pressed=true] {
+    color: var(--node-accent);
+    background: var(--node-selected);
+    border-color: color-mix(in srgb, currentColor 28%, transparent);
+}
+#qwen-node-dialog [aria-pressed=true] strong::after { content: '  ✓'; }
+#qwen-node-dialog [data-route] strong { font-size: 15px; font-weight: 600; }
+#qwen-node-dialog [data-route] span { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+#qwen-node-dialog small { grid-column: 1 / -1; }
+@media (hover: hover) {
+    #qwen-node-picker:hover, #qwen-node-dialog [data-route]:hover { border-color: var(--node-accent); }
+}
+@media (max-width: 767px) {
+    #qwen-node-picker { min-height: 36px; }
+}
+@media (max-width: 360px) {
+    #qwen-node-picker { gap: 6px; padding: 0 8px; font-size: 12px; }
+    #qwen-node-dialog { padding: 14px; }
+    #qwen-node-dialog [data-route] { padding: 10px; }
+}
