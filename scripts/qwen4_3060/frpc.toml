@@ -1,0 +1,18 @@
+serverAddr = "{{ .Envs.QWEN3060_FRP_HOST }}"
+serverPort = 7000
+auth.method = "token"
+auth.token = "{{ .Envs.QWEN3060_FRP_TOKEN }}"
+transport.tls.enable = true
+loginFailExit = true
+log.to = "console"
+log.level = "info"
+log.disablePrintColor = true
+
+[[proxies]]
+name = "qwen4-3060"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 18081
+remotePort = 18081
+transport.useEncryption = true
+transport.useCompression = true

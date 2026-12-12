@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Publish,
+    [ValidateSet('frp', 'cloudflare')][string]$Tunnel = 'frp',
     [ValidateRange(0.01, 100000)][double]$MinTps = 8,
     [ValidateRange(512, 262144)][int]$Context = 4096,
     [ValidateRange(1, 16384)][int]$ReserveMiB = 768,
@@ -38,7 +39,7 @@ $stdout = Join-Path $work "deploy-$id.log"
 $stderr = Join-Path $work "deploy-$id.err.log"
 $argv = @('-u', 'scripts/qwen4_3060/deploy.py', '--context', $Context, '--reserve-mib', $ReserveMiB,
     '--min-tps', $MinTps.ToString([Globalization.CultureInfo]::InvariantCulture))
-if ($Publish) { $argv += '--publish' }
+if ($Publish) { $argv += @('--publish', '--tunnel', $Tunnel.ToLowerInvariant()) }
 $worker = Start-Process -FilePath $python -ArgumentList $argv -WorkingDirectory $root -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 Write-Host "Supervisor PID $($worker.Id). Follow setup and benchmark progress in $stdout"

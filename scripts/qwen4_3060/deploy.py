@@ -27,6 +27,7 @@ MODELS = ROOT / "models/qwen4-3060"
 ASSETS = json.loads((HERE / "assets.json").read_text())
 ALIAS = "qwen4-35b-a3b-uncensored"
 LOCAL = "http://127.0.0.1:18081"
+PUBLIC = "https://llm3060.fate-gpt.com"
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -100,14 +101,27 @@ class NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
-def chat(url, key=None):
-    headers = {"Content-Type": "application/json"}
+def chat(url, key=None, stream=False):
+    headers = {"Content-Type": "application/json", "User-Agent": "Qwen3060-API-Check/1.0"}
     if key:
         headers["Authorization"] = "Bearer " + key
-    body = {"model": ALIAS, "stream": False, "temperature": 0, "max_tokens": 32,
+    body = {"model": ALIAS, "stream": stream, "temperature": 0, "max_tokens": 32,
             "messages": [{"role": "user", "content": "What is 6 times 7? Reply with the number only."}]}
     req = request.Request(url + "/v1/chat/completions", data=json.dumps(body).encode(), headers=headers)
     with request.build_opener(NoRedirect()).open(req, timeout=45) as resp:
+        if stream:
+            if resp.headers.get_content_type() != "text/event-stream":
+                raise RuntimeError("Expected an SSE response from the public API")
+            content = []
+            for line in resp:
+                if not line.startswith(b"data:"):
+                    continue
+                event = line[5:].strip()
+                if event == b"[DONE]":
+                    return "".join(content).strip()
+                for choice in json.loads(event)["choices"]:
+                    content.append(choice["delta"].get("content") or "")
+            raise RuntimeError("Public SSE stream ended before [DONE]")
         return json.load(resp)
 
 
@@ -151,9 +165,39 @@ def check_running(proc, log):
         raise KeyboardInterrupt
 
 
-def publish(stack, key, env, run, server):
+def frp_settings(folder):
+    path = folder / "qwen4-3060.frp.json"
+    if not path.is_file():
+        raise RuntimeError(f"Install the private FRP settings in {path} before publishing.")
+    settings = json.loads(path.read_text(encoding="utf-8-sig"))
+    host = settings.get("serverAddr", "")
+    token = settings.get("token", "")
+    if not re.fullmatch(r"[A-Za-z0-9.-]+", host) or not re.fullmatch(r"[A-Za-z0-9_.+/=-]+", token):
+        raise ValueError(f"Invalid serverAddr or token in {path}")
+    return {"QWEN3060_FRP_HOST": host, "QWEN3060_FRP_TOKEN": token}
+
+
+def start_frp(stack, env, settings, log):
+    try:
+        archive = fetch(WORK, ASSETS["frp_base"], ASSETS["frp"])
+    except subprocess.CalledProcessError:
+        # GitHub's release page can reset the connection before the CDN redirect.
+        name = ASSETS["frp"][0]
+        with request.urlopen(request.Request(ASSETS["frp_api"],
+                             headers={"Accept": "application/octet-stream"}), timeout=60) as src:
+            with (WORK / (name + ".part")).open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+        archive = fetch(WORK, ASSETS["frp_base"], ASSETS["frp"])
+    with zipfile.ZipFile(archive) as package:
+        exe = Path(package.extract(archive.stem + "/frpc.exe", WORK))
+    config = HERE / "frpc.toml"
+    frp_env = {**env, **settings}
+    subprocess.run([exe, "verify", "-c", config], env=frp_env, check=True, creationflags=HIDDEN)
+    return stack.enter_context(child([exe, "-c", config], frp_env, log))
+
+
+def start_cloudflare(stack, env, run, log):
     exe = fetch(WORK, ASSETS["tunnel_base"], ASSETS["tunnel"])
-    log = run / "tunnel.log"
     # Keep this checkout independent of the user's other cloudflared ingress rules.
     config = run / "cloudflared.yml"
     config.write_text("{}\n", encoding="ascii")
@@ -167,11 +211,27 @@ def publish(stack, key, env, run, server):
         env = {**env, "TUNNEL_TOKEN": token}
     else:
         args += ["--url", LOCAL]
-    tunnel = stack.enter_context(child(args, env, log))
+    return stack.enter_context(child(args, env, log)), public
+
+
+def publish(stack, key, env, run, server, frp):
+    log = run / "tunnel.log"
+    if frp:
+        tunnel = start_frp(stack, env, frp, log)
+        public = PUBLIC
+    else:
+        tunnel, public = start_cloudflare(stack, env, run, log)
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
         check_running(server, run / "server.log")
         check_running(tunnel, log)
+        if frp:
+            status = log.read_text(errors="replace")
+            if "start error" in status:
+                raise RuntimeError(f"FRP registration failed. See {log}")
+            if "[qwen4-3060] start proxy success" not in status:
+                time.sleep(1)
+                continue
         if not public:
             match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com\b", log.read_text(errors="replace"))
             if match:
@@ -179,11 +239,24 @@ def publish(stack, key, env, run, server):
         if public:
             try:
                 verify_api(public, key)
+                if frp and not re.fullmatch(r"42[.!。]?", chat(public, key, stream=True)):
+                    raise RuntimeError("Unexpected answer from public SSE chat")
                 return tunnel, public
             except (error.URLError, TimeoutError) as exc:
-                print(f"Waiting for HTTPS route ({type(exc).__name__})", flush=True)
+                print(f"Waiting for HTTPS route ({exc})", flush=True)
         time.sleep(3)
     raise RuntimeError(f"Public HTTPS verification timed out. See {log}")
+
+
+def api_key(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        with path.open("x", encoding="ascii") as output:
+            output.write(secrets.token_urlsafe(32) + "\n")
+    key = path.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", key):
+        raise ValueError(f"Invalid API key file: {path}")
+    return key
 
 
 def deploy(args):
@@ -197,6 +270,8 @@ def deploy(args):
         run = ROOT / "performance-results/qwen4-3060" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         run.mkdir(parents=True)
         env = cuda_environment()
+        private = Path(os.environ["LOCALAPPDATA"]) / "Qwen4-3060"
+        frp = frp_settings(private) if args.publish and args.tunnel == "frp" else None
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", urlsplit(LOCAL).port))
         binary = prepare_runtime()
@@ -218,16 +293,14 @@ def deploy(args):
             shards.append(fetch(MODELS, ASSETS["model_base"], item))
         if (WORK / "stop").exists():
             raise KeyboardInterrupt
-        key = secrets.token_urlsafe(32)
-        keyfile = Path(os.environ["LOCALAPPDATA"]) / "Qwen4-3060" / f"{secrets.token_hex(8)}.key"
-        keyfile.parent.mkdir(parents=True, exist_ok=True)
-        keyfile.write_text(key + "\n", encoding="ascii")
-        stack.callback(keyfile.unlink, missing_ok=True)
+        keyfile = private / "api.key"
+        key = api_key(keyfile)
         args_server = [binary, "-m", shards[0], "--alias", ALIAS, "--host", "127.0.0.1", "--port", "18081",
                        "--device", "CUDA0", "--fit", "on", "--fit-target", str(args.reserve_mib),
                        "-c", str(args.context), "-np", "1", "-b", "128", "-ub", "64",
                        "--load-mode", "mmap", "--lazy-mode", "on", "-fa", "on", "--jinja",
-                       "--reasoning", "off", "--no-mmproj", "--no-agent", "--no-ui", "--api-key-file", keyfile]
+                       "--reasoning", "off", "--no-mmproj", "--no-agent", "--no-ui",
+                       "--log-verbosity", "4", "--api-key-file", keyfile]
         log = run / "server.log"
         server = stack.enter_context(child(args_server, env, log))
         for _ in range(300):
@@ -246,7 +319,7 @@ def deploy(args):
             raise RuntimeError(f"Missing evidence of GPU layer offload. See {log}")
         benchmark(binary, key, run, args.min_tps)
         check_running(server, log)
-        tunnel, url = publish(stack, key, env, run, server) if args.publish else (None, LOCAL)
+        tunnel, url = publish(stack, key, env, run, server, frp) if args.publish else (None, LOCAL)
         ready = {"model": ALIAS, "base_url": url + "/v1", "key_file": str(keyfile),
                  "report": str(run / "benchmark.json"), "supervisor_pid": os.getpid()}
         state = WORK / "ready.json"
@@ -265,6 +338,7 @@ def deploy(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", action="store_true", help="start HTTPS tunnel after local checks")
+    parser.add_argument("--tunnel", choices=("frp", "cloudflare"), default="frp")
     parser.add_argument("--min-tps", type=float, default=8, help="minimum median decode tokens/s")
     parser.add_argument("--context", type=int, default=4096)
     parser.add_argument("--reserve-mib", type=int, default=768, help="VRAM headroom for automatic placement")
