@@ -1,0 +1,87 @@
+{
+  "contract_version": "0.1",
+  "simulation": true,
+  "status": {
+    "desired_mode": "inference",
+    "actual_mode": "inference",
+    "transition_state": "idle",
+    "transition_step": null,
+    "transition_id": null,
+    "ready": true,
+    "accepting": true,
+    "in_flight": {
+      "known": true,
+      "count": 0,
+      "uncertain": 0
+    },
+    "queue": {
+      "source": "living-controller",
+      "queued": 0,
+      "running": 0
+    },
+    "last_error": null,
+    "updated_at": "2026-12-18T03:30:00Z",
+    "stale_after_ms": 5000,
+    "state_version": 1,
+    "gateway_epoch": "fixture-gateway",
+    "node_instance_id": "fixture-primary",
+    "nodes": [
+      {
+        "node": "qwen4-5070ti",
+        "ready": true,
+        "accepting": true,
+        "in_flight": {
+          "known": true,
+          "count": 0,
+          "uncertain": 0
+        },
+        "updated_at": "2026-12-18T03:30:00Z",
+        "stale_after_ms": 5000,
+        "state_version": 1,
+        "node_instance_id": "fixture-primary"
+      },
+      {
+        "node": "qwen4-3060",
+        "ready": true,
+        "accepting": true,
+        "in_flight": {
+          "known": true,
+          "count": 0,
+          "uncertain": 0
+        },
+        "updated_at": "2026-12-18T03:30:00Z",
+        "stale_after_ms": 5000,
+        "state_version": 1,
+        "node_instance_id": "fixture-secondary"
+      }
+    ]
+  },
+  "transition_request": {
+    "desired_mode": "video",
+    "state_version": 1
+  },
+  "admission_request": {
+    "accepting": false,
+    "state_version": 1,
+    "transition_id": "fixture-transition"
+  },
+  "video_request": {
+    "workflow_ref": "fixture-short-video",
+    "inputs_ref": "fixture-input"
+  },
+  "error": {
+    "error": {
+      "type": "control_error",
+      "code": "DEPENDENCY_UNKNOWN",
+      "message": "Dependency state is unknown",
+      "retryable": true
+    }
+  },
+  "semantics": {
+    "authentication": "Bearer session token in memory; dedicated loopback control listener; no public control routes or CORS",
+    "idempotency": "All POSTs require Idempotency-Key; same path/key/body returns the original resource; changed body returns 409",
+    "time": "UTC updated_at; stale_after_ms is a TTL; stale state fails closed",
+    "in_flight": "unknown count is null; uncertain blocks transitions",
+    "requests": "X-Request-ID, X-Qwen-Route, X-Qwen-Node; SSE response body preserved"
+  }
+}

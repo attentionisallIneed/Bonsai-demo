@@ -1,0 +1,9 @@
+{
+  "source_commit": "5d0df82a6cac4c59f486c352298824481cc2d437",
+  "delta": "submission.py import only: sibling vendored scheduler; no production config/files copied",
+  "sha256": {
+    "h3_scheduler.py": "d54b7b92f96b1026ab16ce215426ab9816349cef93ece26bc38b37c7dc1054b5",
+    "motion_workflow/submission.py": "8917abb9f5a939e136d09bfa6a26ca1828289d18cd6d85e148c0d5a65a568bd1",
+    "motion_workflow/core.py": "d6ef0ca6fd7ca5882289a39bf165896fe9ce26a061eab0ad9fd97d68bee3e6a4"
+  }
+}

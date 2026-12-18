@@ -1,0 +1,96 @@
+{
+  "simulation": true,
+  "physical_3060_contacted": false,
+  "gpu_generation": false,
+  "entrypoints": {
+    "public_base": "http://127.0.0.1:62096",
+    "control_base": "http://127.0.0.1:62097"
+  },
+  "job_id": "dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+  "transition_id": "3ea578a9-24bc-4011-a1d6-b4c49d5f38c3",
+  "duplicate_job_same_id": true,
+  "video_receipt": "750c60af-d5da-4631-940c-93a8f2e09794",
+  "artifact_ref": "fixture://dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+  "artifact_is_real_video": false,
+  "restored_mode": "inference",
+  "observations": [
+    {
+      "path": "/control/v1/status",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/v1/chat/completions",
+      "http_status": 200,
+      "request_id": "24cffaea-3d94-4391-85fd-e32a65926761",
+      "actual_node": "qwen4-5070ti"
+    },
+    {
+      "path": "/control/v1/video-jobs",
+      "http_status": 202,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs",
+      "http_status": 202,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/status",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/transitions",
+      "http_status": 202,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/status",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/v1/chat/completions",
+      "http_status": 200,
+      "request_id": "d1dfa6a7-e2f6-49d2-b0d7-1123ba5f3634",
+      "actual_node": "qwen4-5070ti"
+    }
+  ]
+}
