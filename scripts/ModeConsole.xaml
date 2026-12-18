@@ -1,0 +1,494 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="本地模型控制台" Width="972" Height="734" MinWidth="850" MinHeight="460"
+        WindowStartupLocation="CenterScreen" Background="#0D111B" Foreground="#F0F4FC"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="48" CornerRadius="0" GlassFrameThickness="0"
+                      ResizeBorderThickness="5" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <SolidColorBrush x:Key="Muted" Color="#9AAAC3"/>
+        <SolidColorBrush x:Key="Rule" Color="#283244"/>
+        <SolidColorBrush x:Key="Blue" Color="#80B3FF"/>
+        <Style x:Key="Icon" TargetType="Path">
+            <Setter Property="Stroke" Value="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Control}}"/>
+            <Setter Property="StrokeThickness" Value="1.65"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Metric" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="21"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+        </Style>
+        <Style x:Key="Panel" TargetType="Border">
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Rule}"/>
+            <Setter Property="Background" Value="#151C29"/>
+        </Style>
+        <Style TargetType="ToolTip">
+            <Setter Property="MaxWidth" Value="540"/>
+            <Setter Property="Padding" Value="10,6"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#171F2F"/>
+            <Setter Property="BorderBrush" Value="#2C374C"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#CFD9EA"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Surface" CornerRadius="9" Background="{TemplateBinding Background}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"/>
+                            <Border x:Name="Hover" CornerRadius="9" Background="Transparent"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Background" Value="#16BEDAFF"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Hover" Property="Background" Value="#28000000"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.48"/></Trigger>
+                            <Trigger Property="Tag" Value="Active">
+                                <Setter TargetName="Surface" Property="Background" Value="#1C355C"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="#568FF7"/>
+                                <Setter Property="Foreground" Value="#9CC6FF"/>
+                                <Setter Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#B8C6DA"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Check" Width="16" Height="16" CornerRadius="4" BorderThickness="1"
+                                    BorderBrush="#687C96" Background="#101622" Margin="0,0,8,0">
+                                <Path x:Name="Tick" Visibility="Hidden" Data="M2,7 L5.5,10 L12,3.7" Stroke="White"
+                                      StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Check" Property="Background" Value="#387BF4"/>
+                                <Setter TargetName="Check" Property="BorderBrush" Value="#5797FF"/>
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Check" Property="BorderBrush" Value="White"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#E1E9F7"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Item" CornerRadius="5" Background="Transparent" Padding="9,7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="#254273"/></Trigger>
+                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="#344C6D"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#E6EEFC"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Margin" Value="0,7,0,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False" Cursor="Hand" ClickMode="Press"
+                                IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent"/>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Border x:Name="Field" IsHitTestVisible="False" CornerRadius="7" Background="#0F1521"
+                                    BorderBrush="#303E55" BorderThickness="1" Padding="11,0">
+                                <DockPanel>
+                                    <Path DockPanel.Dock="Right" Data="M0,0 L4,4 8,0" Stroke="#96AACC" StrokeThickness="1.5"
+                                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    <ContentPresenter VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}"/>
+                                </DockPanel>
+                            </Border>
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border Margin="0,3" Background="#1B2638" CornerRadius="8" Padding="4" BorderBrush="#425675"
+                                        BorderThickness="1" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ScrollViewer MaxHeight="260" CanContentScroll="True">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#5E7AA6"/></Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#699DFF"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="#46536B" Margin="3" CornerRadius="3"/>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The GPU can switch between utilization and temperature history. -->
+        <ControlTemplate x:Key="Hardware" TargetType="ContentControl">
+            <Border Style="{StaticResource Panel}" Padding="20,17,20,16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*" MinHeight="100"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <Border DockPanel.Dock="Left" CornerRadius="8" Width="34" Height="34" Margin="0,0,11,0">
+                            <Grid>
+                                <Border Background="{TemplateBinding Foreground}" Opacity="0.12" CornerRadius="8"/>
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="Period" DockPanel.Dock="Right" Text="近 60 秒" Style="{StaticResource Note}" FontSize="12" Margin="6,0,0,0"/>
+                        <Button x:Name="SwapMetric" DockPanel.Dock="Right" Visibility="Collapsed" Height="32" MinWidth="96"
+                                Margin="5,0,0,0" Foreground="#FFC07A" Background="#322820" BorderBrush="#57412D">
+                            <StackPanel Orientation="Horizontal" Margin="8,0">
+                                <Path x:Name="TempIcon" Style="{StaticResource Icon}" StrokeThickness="1.5" Margin="0,0,6,0"
+                                      Data="M3,10 V3 A2,2 0 0 1 7,3 V10 A4,4 0 1 1 3,10 Z M5,7 V14 M10,4 H12 M10,7 H11"/>
+                                <TextBlock x:Name="MetricLabel" FontSize="12" Text="温度" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                <TextBlock x:Name="MetricValue" Text="—" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <TextBlock x:Name="Device" FontSize="16" FontWeight="SemiBold" Foreground="#F1F5FE"/>
+                        </Viewbox>
+                    </DockPanel>
+                    <Grid Grid.Row="1" Margin="0,16,0,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="108"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="Caption" Style="{StaticResource Note}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="Load" Text="—" FontSize="38" FontWeight="SemiBold" FontFamily="Segoe UI"/>
+                                <TextBlock x:Name="Unit" Text="%" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="3,0,0,8"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Grid Grid.Column="1" Margin="0,2,0,2" SnapsToDevicePixels="False">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="Axis" Text="100%" Style="{StaticResource Note}" FontSize="11" HorizontalAlignment="Right"
+                                       VerticalAlignment="Top" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="Floor" Text="0%" Style="{StaticResource Note}" FontSize="11" HorizontalAlignment="Right"
+                                       VerticalAlignment="Bottom" Margin="0,0,8,0"/>
+                            <Grid x:Name="Chart" Grid.Column="1" Margin="0,7,5,7">
+                                <UniformGrid Columns="1" Rows="3">
+                                    <Border BorderThickness="0,1,0,0" BorderBrush="#2C384C"/>
+                                    <Border BorderThickness="0,1,0,0" BorderBrush="#2C384C"/>
+                                    <Border BorderThickness="0,1,0,0" BorderBrush="#2C384C"/>
+                                </UniformGrid>
+                                <Border BorderThickness="0,0,0,1" BorderBrush="#364155"/>
+                                <Canvas>
+                                    <Path x:Name="Fill" Fill="{Binding Foreground,ElementName=Load}">
+                                        <Path.OpacityMask>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#66000000" Offset="0"/>
+                                                <GradientStop Color="#09000000" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Path.OpacityMask>
+                                    </Path>
+                                    <Path x:Name="Stroke" Stroke="{Binding Foreground,ElementName=Load}" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                    <Grid x:Name="Dot" Width="14" Height="14" Visibility="Hidden">
+                                        <Ellipse Fill="{Binding Foreground,ElementName=Load}" Opacity="0.2"/>
+                                        <Ellipse Fill="{Binding Foreground,ElementName=Load}" Width="6" Height="6"/>
+                                    </Grid>
+                                </Canvas>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                    <StackPanel Grid.Row="2">
+                        <DockPanel>
+                            <TextBlock x:Name="MemLabel" Foreground="#D0D9EA" FontSize="13"/>
+                            <TextBlock x:Name="MemPercent" DockPanel.Dock="Right" Text="—" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="Memory" Foreground="#E1E8F6" Margin="10,0,0,0" FontWeight="SemiBold" Text="—"/>
+                        </DockPanel>
+                        <Grid Height="6" Margin="0,9,0,13">
+                            <Border Background="#313C50" CornerRadius="3"/>
+                            <Border x:Name="Bar" Background="{TemplateBinding Foreground}" CornerRadius="3"
+                                    RenderTransformOrigin="0,0.5">
+                                <Border.RenderTransform><ScaleTransform ScaleX="0"/></Border.RenderTransform>
+                            </Border>
+                        </Grid>
+                        <DockPanel>
+                            <TextBlock x:Name="Free" DockPanel.Dock="Right" Style="{StaticResource Note}"/>
+                            <TextBlock x:Name="Info" Style="{StaticResource Note}"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </ControlTemplate>
+    </Window.Resources>
+
+    <Grid x:Name="Root" Background="#0D111B">
+        <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition/></Grid.RowDefinitions>
+        <Border Background="#111723" BorderBrush="#232D3D" BorderThickness="0,0,0,1" Padding="23,0,5,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="Commands" Style="{StaticResource Flat}" Foreground="{StaticResource Blue}"
+                            Width="108" Height="32" ToolTip="复制 PowerShell 指令，不执行切换">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Data="M1,2 L6,7 L1,12 M8,12 H15" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="CommandLabel" Text="复制指令"/>
+                            <Path Style="{StaticResource Icon}" Data="M0,0 L3.5,3.5 L7,0" Margin="8,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Popup x:Name="CommandMenu" StaysOpen="False" AllowsTransparency="True" Placement="Bottom"
+                           PlacementTarget="{Binding ElementName=Commands}">
+                        <Border Style="{StaticResource Panel}" BorderBrush="#435671" Padding="9" Width="212">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Note}" Text="复制 PowerShell 指令" Margin="8,4,0,9"/>
+                                <Button x:Name="CopyStatus" Tag="status" Height="36" Content="查询当前状态"/>
+                                <Button x:Name="CopyLlm" Tag="llm" Height="36" Margin="0,5,0,0" Content="切到 AI 推理"/>
+                                <Button x:Name="CopyImage" Tag="image" Height="36" Margin="0,5,0,0" Content="切到 H3 图像"/>
+                                <Button x:Name="CopyVideo" Tag="video" Height="36" Margin="0,5,0,0" Content="切到 H3 视频"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <Border Height="17" Width="1" Background="{StaticResource Rule}" Margin="9,0,16,0"/>
+                    <TextBlock x:Name="Updated" Style="{StaticResource Note}" FontSize="12" Margin="0,0,4,0"/>
+                    <Button x:Name="Refresh" Style="{StaticResource Flat}" ToolTip="刷新服务状态" AutomationProperties.Name="刷新" Width="33" Height="32">
+                        <Path Style="{StaticResource Icon}" Data="M15,6 A6.5,6.5 0 1 0 15,11 M15,1.5 V6 H10.5"/>
+                    </Button>
+                    <Border Height="17" Width="1" Background="{StaticResource Rule}" Margin="12,0"/>
+                    <Button x:Name="Minimize" Style="{StaticResource Flat}" Width="40" Height="34" AutomationProperties.Name="最小化">
+                        <Path Style="{StaticResource Icon}" StrokeThickness="1.2" Data="M1,7 H12"/>
+                    </Button>
+                    <Button x:Name="Maximize" Style="{StaticResource Flat}" Width="40" Height="34" AutomationProperties.Name="最大化或还原">
+                        <Path x:Name="MaxIcon" Style="{StaticResource Icon}" StrokeThickness="1.2" Data="M1,1 H11 V11 H1 Z"/>
+                    </Button>
+                    <Button x:Name="CloseWindow" Style="{StaticResource Flat}" Width="40" Height="34" AutomationProperties.Name="关闭">
+                        <Path Style="{StaticResource Icon}" StrokeThickness="1.3" Data="M1,1 L11,11 M11,1 L1,11"/>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Canvas Width="27" Height="26" Margin="0,0,10,0">
+                        <Path Fill="#437CFC" Data="M1,13 L13,19 L25,13 V18 L13,24 L1,18 Z"/>
+                        <Path Fill="#65B7FD" Data="M1,7 L13,13 L25,7 V11 L13,17 L1,11 Z"/>
+                        <Path Fill="#80E8EE" Data="M1,5 L13,0 L25,5 L13,11 Z"/>
+                    </Canvas>
+                    <TextBlock Text="本地模型控制台" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+                    <Border Width="1" Height="16" Background="#344258" Margin="16,0"/>
+                    <TextBlock Text="客厅主机" Style="{StaticResource Note}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="25,0,25,17" MinHeight="636">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="99"/>
+                    <RowDefinition Height="48"/>
+                    <RowDefinition Height="*" MinHeight="263"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="42"/>
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="31*"/>
+                        <ColumnDefinition Width="26*"/>
+                        <ColumnDefinition Width="13*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="Current" Text="连接中" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border x:Name="BadgeBg" Background="#1B2C43" Margin="14,2,0,0" VerticalAlignment="Center" CornerRadius="12" Padding="10,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="{Binding Foreground,ElementName=Badge}" Margin="0,0,7,0"/>
+                                    <TextBlock x:Name="Badge" Text="等待刷新" FontSize="12" Foreground="#8EBBFF"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="Detail" Style="{StaticResource Note}" Margin="0,5,10,0" TextTrimming="CharacterEllipsis"
+                                   Text="正在读取客厅节点状态…" ToolTipService.ShowDuration="30000"/>
+                    </StackPanel>
+                    <UniformGrid Grid.Column="1" Rows="1" Margin="0,0,16,0" VerticalAlignment="Center">
+                        <StackPanel>
+                            <TextBlock x:Name="Requests" Style="{StaticResource Metric}" Text="—"/>
+                            <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="在途请求" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <Border BorderThickness="1,0" BorderBrush="{StaticResource Rule}">
+                            <StackPanel>
+                                <TextBlock x:Name="Running" Style="{StaticResource Metric}" Text="—"/>
+                                <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="视频运行" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel>
+                            <TextBlock x:Name="Queued" Style="{StaticResource Metric}" Text="—"/>
+                            <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="视频排队" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </UniformGrid>
+                    <Button Grid.Column="2" x:Name="OpenPage" Background="#3475EE" BorderBrush="#548EFF"
+                            Foreground="White" Height="41" FontWeight="SemiBold">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="OpenLabel" Text="打开工作台"/>
+                            <Path Style="{StaticResource Icon}" Data="M1,11 L11,1 M2,1 H11 V10" Margin="10,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <UniformGrid Grid.Row="1" Rows="1" Margin="-5,0">
+                    <Button x:Name="Ai" Margin="5,0" ToolTip="按下方设置切到 AI 推理">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Margin="0,0,9,0" Data="M9,1 Q9,9 1,10 Q9,11 9,19 Q10,11 17,10 Q10,9 9,1 Z M17,1 V6 M14.5,3.5 H19.5"/>
+                            <TextBlock Text="AI 推理"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="Image" Margin="5,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Margin="0,0,9,0" Data="M4,2 H16 Q19,2 19,5 V15 Q19,18 16,18 H4 Q1,18 1,15 V5 Q1,2 4,2 Z M1,15 L6,10 L10,14 L15,8 L19,12 M8,6 A1.4,1.4 0 1 0 8.01,6 Z"/>
+                            <TextBlock Text="H3 图像"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="Video" Margin="5,0" ToolTip="切到 H3 视频">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Margin="0,0,9,0" Data="M4,3 H12 Q14,3 14,5 V15 Q14,17 12,17 H4 Q1,17 1,14 V6 Q1,3 4,3 Z M14,8 L20,4 V16 L14,12"/>
+                            <TextBlock Text="H3 视频"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="Game" Margin="5,0" ToolTip="释放模型占用的显存。结束游戏后请手动切回 AI 推理。">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Margin="0,0,9,0" Data="M6,4 H16 Q20,4 21,15 Q21,20 16,15 L14,13 H8 L6,15 Q1,20 1,15 Q2,4 6,4 Z M5,9 H9 M7,7 V11 M15,10 h0.5 M17,8 h0.5"/>
+                            <TextBlock Text="游戏模式"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="Stop" Margin="5,0" ToolTip="停止模型服务并保留后台控制器">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Margin="0,0,9,0" Data="M10,1 V9 M5.5,4 A8,8 0 1 0 14.5,4"/>
+                            <TextBlock Text="停止并待机"/>
+                        </StackPanel>
+                    </Button>
+                </UniformGrid>
+                <Grid Grid.Row="2" Margin="0,18,0,16">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <ContentControl x:Name="Gpu" Template="{StaticResource Hardware}" Foreground="#48DCC1" IsTabStop="False">
+                        <Path Style="{StaticResource Icon}" Data="M1,4 H21 V16 H1 Z M4,16 V19 H13 V16 M1,2 V18 M12,10 A3.5,3.5 0 1 0 12,10.01 M16,8 H18 M16,12 H18"/>
+                    </ContentControl>
+                    <ContentControl x:Name="Cpu" Grid.Column="2" Template="{StaticResource Hardware}" Foreground="#AB99FF" IsTabStop="False">
+                        <Path Style="{StaticResource Icon}" Data="M3,3 H17 V17 H3 Z M7,7 H13 V13 H7 Z M6,0 V3 M10,0 V3 M14,0 V3 M6,17 V20 M10,17 V20 M14,17 V20 M0,6 H3 M0,10 H3 M0,14 H3 M17,6 H20 M17,10 H20 M17,14 H20"/>
+                    </ContentControl>
+                </Grid>
+                <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="20,14,20,17">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <Button x:Name="Reset" DockPanel.Dock="Right" Style="{StaticResource Flat}" Foreground="{StaticResource Blue}"
+                                    Height="29" Width="94" Margin="0,0,-8,0" Content="恢复默认值"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Stroke="#89A4CC" StrokeThickness="1.65" Margin="0,0,10,0" VerticalAlignment="Center"
+                                      Data="M0,4 H4 M10,4 H18 M0,14 H9 M15,14 H18 M10,4 A3,3 0 1 1 10,3.99 M15,14 A3,3 0 1 1 15,13.99"/>
+                                <TextBlock Text="推理设置" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="Edited" Text="尚未应用" Foreground="#F8C172" Margin="13,0,0,0" FontSize="12"
+                                           VerticalAlignment="Center" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32*"/><ColumnDefinition Width="18*"/>
+                                <ColumnDefinition Width="20*"/><ColumnDefinition Width="26*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Note}" Text="模型"/>
+                                <ComboBox x:Name="ModelBox" AutomationProperties.Name="模型"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Note}" Text="上下文长度"/>
+                                <ComboBox x:Name="ContextBox" AutomationProperties.Name="上下文长度"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Margin="0,0,14,0">
+                                <TextBlock Style="{StaticResource Note}" Text="思考预算"/>
+                                <ComboBox x:Name="BudgetBox" AutomationProperties.Name="思考预算"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="3">
+                                <TextBlock Style="{StaticResource Note}" Text="采样温度"/>
+                                <ComboBox x:Name="TempBox" AutomationProperties.Name="采样温度"/>
+                            </StackPanel>
+                        </Grid>
+                        <DockPanel Margin="0,16,0,0">
+                            <Button DockPanel.Dock="Right" x:Name="Apply" Width="138" Height="34" Content="应用推理设置"/>
+                            <CheckBox x:Name="Web" IsChecked="True" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                      Content="切换成功后自动打开网页"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <DockPanel Grid.Row="4" Margin="2,10,2,0">
+                    <TextBlock DockPanel.Dock="Right" x:Name="Sampling" Style="{StaticResource Note}" FontSize="12" Text="正在采样…"/>
+                    <TextBlock x:Name="Hint" Style="{StaticResource Note}" FontSize="12" Text="关闭窗口后，后台服务继续运行。"/>
+                </DockPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Window>

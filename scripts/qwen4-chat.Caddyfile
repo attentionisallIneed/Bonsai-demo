@@ -1,0 +1,63 @@
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:8081, http://localhost:8081, http://llm.fate-gpt.com:8081 {
+	bind 127.0.0.1
+	root * bin/qwen4-chat-ui
+	# The catalog is private. Use Basalt's own key check before reading it.
+	handle /api/chat-skills {
+		route {
+			header {
+				Cache-Control private,no-store
+				Vary Authorization
+				X-Content-Type-Options nosniff
+			}
+			@noKey not header Authorization "Bearer *"
+			respond @noKey 401
+			forward_auth 127.0.0.1:8082 {
+				uri /v1/models
+			}
+			root * .chat-skills
+			rewrite * /catalog.json
+			file_server
+		}
+	}
+	@entry path / /index.html /skills /skill-picker.*
+	header @entry Cache-Control "no-cache"
+
+	# Use one unversioned, extensionless URL so the edge cannot alternate
+	# between cached .js versions. Migrate clients still on the old URL too.
+	@fresh path /service-worker.js /chat-worker /_app/version.json /build.json
+	header @fresh Cache-Control "private, no-store"
+	@worker path /service-worker.js /chat-worker
+	handle @worker {
+		try_files /skills-worker.js /service-worker.js
+		file_server
+	}
+	# Older chat service workers precache / with Accept: */*.
+	@shell path / /index.html /skills
+	handle @shell {
+		try_files /skills-chat.html /index.html
+		file_server
+	}
+	@asset file {path}
+	handle @asset {
+		file_server
+	}
+	@page {
+		method GET
+		header Accept *text/html*
+		not path /v1/* /props /slots /health /metrics
+	}
+	handle @page {
+		try_files /skills-chat.html /index.html
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8082 {
+			flush_interval -1
+		}
+	}
+}

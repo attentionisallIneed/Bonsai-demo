@@ -259,6 +259,15 @@ def api_key(path):
     return key
 
 
+def cache_options(limit_mib):
+    # Leave existing node defaults and environment overrides alone unless requested.
+    if limit_mib is None:
+        return []
+    if not 0 <= limit_mib <= 32768:
+        raise ValueError("cache-ram-mib must be between 0 and 32768")
+    return ["--cache-ram", str(limit_mib)]
+
+
 def deploy(args):
     import msvcrt
     WORK.mkdir(parents=True, exist_ok=True)
@@ -301,6 +310,7 @@ def deploy(args):
                        "--load-mode", "mmap", "--lazy-mode", "on", "-fa", "on", "--jinja",
                        "--reasoning", "off", "--no-mmproj", "--no-agent", "--no-ui",
                        "--log-verbosity", "4", "--api-key-file", keyfile]
+        args_server.extend(cache_options(args.cache_ram_mib))
         log = run / "server.log"
         server = stack.enter_context(child(args_server, env, log))
         for _ in range(300):
@@ -342,6 +352,7 @@ def main():
     parser.add_argument("--min-tps", type=float, default=8, help="minimum median decode tokens/s")
     parser.add_argument("--context", type=int, default=4096)
     parser.add_argument("--reserve-mib", type=int, default=768, help="VRAM headroom for automatic placement")
+    parser.add_argument("--cache-ram-mib", type=int, help="llama-server RAM budget for swapped prompts (MiB)")
     parser.add_argument("--stop", action="store_true", help="request orderly shutdown of this checkout's run")
     args = parser.parse_args()
     if args.stop:
@@ -350,6 +361,10 @@ def main():
         return
     if not math.isfinite(args.min_tps) or args.min_tps <= 0 or args.context < 512 or args.reserve_mib < 1:
         parser.error("use a positive throughput and VRAM margin, and context >= 512")
+    try:
+        cache_options(args.cache_ram_mib)
+    except ValueError as exc:
+        parser.error(str(exc))
     if sys.platform != "win32":
         parser.error("this launcher requires Windows x64")
     try:

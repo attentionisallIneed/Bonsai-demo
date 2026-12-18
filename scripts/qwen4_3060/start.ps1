@@ -5,6 +5,7 @@ param(
     [ValidateRange(0.01, 100000)][double]$MinTps = 8,
     [ValidateRange(512, 262144)][int]$Context = 4096,
     [ValidateRange(1, 16384)][int]$ReserveMiB = 768,
+    [ValidateRange(0, 32768)][int]$CacheRamMiB,
     [switch]$Stop
 )
 
@@ -39,6 +40,7 @@ $stdout = Join-Path $work "deploy-$id.log"
 $stderr = Join-Path $work "deploy-$id.err.log"
 $argv = @('-u', 'scripts/qwen4_3060/deploy.py', '--context', $Context, '--reserve-mib', $ReserveMiB,
     '--min-tps', $MinTps.ToString([Globalization.CultureInfo]::InvariantCulture))
+if ($PSBoundParameters.ContainsKey('CacheRamMiB')) { $argv += @('--cache-ram-mib', $CacheRamMiB) }
 if ($Publish) { $argv += @('--publish', '--tunnel', $Tunnel.ToLowerInvariant()) }
 $worker = Start-Process -FilePath $python -ArgumentList $argv -WorkingDirectory $root -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr

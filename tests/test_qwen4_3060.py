@@ -11,6 +11,14 @@ from scripts.qwen4_3060 import deploy
 
 
 class GateTests(unittest.TestCase):
+    def test_optional_prompt_cache_budget(self):
+        self.assertEqual(deploy.cache_options(None), [])
+        self.assertEqual(deploy.cache_options(0), ["--cache-ram", "0"])
+        self.assertEqual(deploy.cache_options(2560), ["--cache-ram", "2560"])
+        for invalid in (-1, 32769):
+            with self.assertRaises(ValueError):
+                deploy.cache_options(invalid)
+
     def test_persistent_key_and_frp_settings(self):
         with TemporaryDirectory() as folder:
             folder = Path(folder)

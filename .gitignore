@@ -238,5 +238,6 @@ frp/
 
 # Machine-local authentication, settings, and generated performance reports
 .bonsai-server.local.json
+.chat-skills/
 performance-results/
 llama*.log

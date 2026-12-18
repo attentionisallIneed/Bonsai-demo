@@ -1,0 +1,97 @@
+[data-chat-skills], #chat-skills-dialog {
+    --skill-accent: #036b58;
+    --skill-tint: #e3f6ee;
+    --skill-line: var(--line-field, #e6e6e6);
+    color: var(--fg-default, #181818);
+}
+.dark [data-chat-skills], .dark #chat-skills-dialog {
+    --skill-accent: #8ce0c2;
+    --skill-tint: #163e35;
+}
+[data-chat-skills] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--skill-line);
+    border-radius: 999px;
+    background: var(--surface-page, white);
+    gap: 6px;
+    height: 34px;
+    max-width: 145px;
+    padding: 0 11px;
+    line-height: 1.2;
+    box-shadow: 0 1px 3px #0001;
+}
+[data-chat-skills] svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+[data-chat-skills] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+[data-chat-skills]:not([data-active-skill=""]) {
+    color: var(--skill-accent);
+    background: var(--skill-tint);
+    border-color: color-mix(in srgb, currentColor 22%, transparent);
+}
+[data-chat-skills]:disabled { opacity: .55; }
+/* Keep the native editor accessible without displaying private YAML in the composer. */
+[data-slot="input-area"]:has([data-chat-skills]:not([data-active-skill=""])) button[aria-label="Edit custom system message"] {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 12px;
+    background: var(--surface-muted, #f4f4f4);
+    padding: 7px 12px;
+}
+[data-slot="input-area"]:has([data-chat-skills]:not([data-active-skill=""])) button[aria-label="Edit custom system message"] > [data-slot="card"] { display: none; }
+[data-slot="input-area"]:has([data-chat-skills]:not([data-active-skill=""])) button[aria-label="Edit custom system message"]::before { content: '查看或编辑系统提示词  ↗'; }
+[data-chat-skills]:enabled, #chat-skills-dialog button { cursor: pointer; }
+[data-chat-skills]:focus-visible, #chat-skills-dialog button:focus-visible { outline: 2px solid var(--skill-accent); outline-offset: 2px; }
+@media (max-width: 560px) {
+    [data-chat-skills] { padding: 0 8px; max-width: min(124px, calc(100vw - 274px)); min-width: 34px; }
+}
+@media (max-width: 355px) {
+    [data-chat-skills] { width: 34px; padding: 0; }
+    [data-chat-skills] span { display: none; }
+}
+#chat-skills-dialog {
+    width: min(390px, calc(100vw - 32px));
+    max-height: calc(100dvh - 48px);
+    overflow: auto;
+    margin: auto;
+    padding: 22px;
+    border: 1px solid var(--skill-line);
+    border-radius: 22px;
+    background: var(--surface-page, white);
+    box-shadow: 0 20px 60px #0002;
+    text-align: left;
+}
+#chat-skills-dialog::backdrop { background: rgb(18 24 31 / 32%); backdrop-filter: blur(3px); }
+#chat-skills-dialog header { display: flex; justify-content: space-between; align-items: center; }
+#chat-skills-dialog h2 { font-size: 19px; line-height: 1.5; font-weight: 650; }
+#chat-skills-dialog header button { width: 32px; height: 32px; border-radius: 50%; font-size: 23px; line-height: 1; background: var(--surface-muted, #f4f4f4); }
+#chat-skills-dialog p, #chat-skills-dialog small { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: inherit; opacity: .7; }
+#chat-skills-dialog .skill-list { display: grid; gap: 8px; margin: 18px 0; }
+#chat-skills-dialog .skill-list button {
+    position: relative;
+    text-align: left;
+    padding: 11px 38px 11px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--skill-line);
+    overflow-wrap: anywhere;
+}
+#chat-skills-dialog strong { display: block; font-weight: 600; font-size: 15px; }
+#chat-skills-dialog small { display: block; margin: 1px 0 0; }
+#chat-skills-dialog [aria-pressed=true] {
+    color: var(--skill-accent);
+    background: var(--skill-tint);
+    border-color: color-mix(in srgb, currentColor 28%, transparent);
+}
+#chat-skills-dialog [aria-pressed=true]::after { content: '✓'; font-size: 18px; font-weight: 600; position: absolute; right: 15px; top: 50%; transform: translateY(-50%); }
+#chat-skills-dialog .skill-status:empty { display: none; }
+#chat-skills-dialog footer { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--skill-line); }
+#chat-skills-dialog footer button { font-size: 14px; font-weight: 550; color: var(--skill-accent); padding: 5px 0; }
+#chat-skills-dialog footer p { margin: 0; }
+#chat-skills-dialog[aria-busy] { pointer-events: none; }
+@media (hover: hover) {
+    [data-chat-skills]:enabled:hover, #chat-skills-dialog .skill-list button:hover { border-color: var(--skill-accent); }
+    #chat-skills-dialog footer button:hover { text-decoration: underline; }
+}
