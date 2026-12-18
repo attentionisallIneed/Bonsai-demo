@@ -13,6 +13,7 @@ PRIMARY = "qwen4-5070ti"
 SECONDARY = "qwen4-3060"
 MODES = {"inference", "video", "game"}
 TERMINAL = {"succeeded", "failed", "cancelled"}
+LOCAL_PRINCIPAL = "local-controller"
 
 
 def utc():
@@ -50,7 +51,7 @@ class UnarmedRuntime:
 
 
 class Control:
-    def __init__(self, database, runtime=None, ttl_ms=5000, drain_seconds=1):
+    def __init__(self, database, runtime=None, ttl_ms=5000, drain_seconds=1, *, legacy_principal=None):
         self.db = sqlite3.connect(str(database))
         self.db.execute("CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
         row = self.db.execute("SELECT value FROM state WHERE id=1").fetchone()
@@ -65,6 +66,11 @@ class Control:
             "transition_state": "idle", "transition_step": None, "transition_id": None,
             "last_error": None, "nodes": {}, "requests": {}, "transitions": {}, "jobs": {}, "idempotency": {}
         }
+        try:
+            self._migrate_principals(legacy_principal)
+        except Exception:
+            self.db.close()
+            raise
         self.state["gateway_epoch"] = str(uuid.uuid4())
         self.state["actual_mode"] = "unknown"
         for node in (PRIMARY, SECONDARY):
@@ -89,6 +95,89 @@ class Control:
                 job.update(state="failed", error="SUBMISSION_OUTCOME_UNKNOWN", progress=None)
         self._commit()
 
+    @staticmethod
+    def _principal(principal):
+        if not isinstance(principal, str) or not principal or len(principal) > 256:
+            raise Refused("INVALID_AUTHENTICATED_PRINCIPAL", 403)
+        return principal
+
+    @classmethod
+    def _identity(cls, principal, path, key):
+        # Structured tuple, not delimiter concatenation; tokens never enter state.
+        return json.dumps([cls._principal(principal), path, key], separators=(",", ":"))
+
+    def _migrate_principals(self, legacy_principal):
+        """Trusted startup-only migration of the original single-principal store.
+        Without explicit provenance, preserve old resources but quarantine access.
+        No API can bind or claim an owner.
+        """
+        version = self.state.get("schema_version", 1)
+        if version not in (1, 2):
+            raise ValueError("Unsupported state schema")
+        if legacy_principal is not None:
+            self._principal(legacy_principal)
+        if version == 1:
+            self.state["legacy_idempotency"] = self.state["idempotency"]
+            self.state["idempotency"] = {}
+            for collection in ("jobs", "transitions"):
+                for resource in self.state[collection].values():
+                    resource.setdefault("principal", None)
+            self.state["schema_version"] = 2
+            self.state["legacy_principal"] = None
+        previous = self.state.get("legacy_principal")
+        if legacy_principal is not None and previous not in (None, legacy_principal):
+            raise ValueError("Legacy owner binding cannot be reassigned")
+        if legacy_principal is not None and previous is None:
+            for collection in ("jobs", "transitions"):
+                for resource in self.state[collection].values():
+                    if resource.get("principal") is None:
+                        resource["principal"] = legacy_principal
+            for old_key, record in self.state.get("legacy_idempotency", {}).items():
+                path, key = old_key.split(":", 1)
+                identity = self._identity(legacy_principal, path, key)
+                existing = self.state["idempotency"].get(identity)
+                if existing is not None and existing != record:
+                    raise ValueError("Legacy idempotency migration collision")
+                self.state["idempotency"][identity] = record
+            self.state["legacy_idempotency"] = {}
+            self.state["legacy_principal"] = legacy_principal
+
+    def _owned(self, collection, resource_id, principal):
+        self._principal(principal)
+        resource = self.state[collection].get(resource_id)
+        if resource is None or resource.get("principal") != principal:
+            raise Refused("NOT_FOUND", 404)
+        return resource
+
+    @staticmethod
+    def _view(resource):
+        return copy.deepcopy({k: v for k, v in resource.items() if k != "principal"})
+
+    def _observation_current(self, node):
+        try:
+            age = age_ms(node["updated_at"])
+            ttl = node["stale_after_ms"]
+            return type(ttl) in (int, float) and ttl > 0 and 0 <= age <= ttl
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def _video_admissible(self):
+        mode = self.state["actual_mode"]
+        node = self.state["nodes"][PRIMARY]
+        counts = self._counts(PRIMARY)
+        if mode not in MODES or not counts["known"] or counts["uncertain"]:
+            raise Refused("DEPENDENCY_UNKNOWN")
+        if not self._observation_current(node):
+            raise Refused("STATE_STALE")
+        if self.state["transition_state"] == "running":
+            raise Refused("DEPENDENCY_UNKNOWN")
+        if mode == "game":
+            raise Refused("MODE_NOT_ACCEPTING_VIDEO")
+        if mode == "inference" and not self._node(PRIMARY)["accepting"]:
+            raise Refused("DEPENDENCY_UNKNOWN")
+        # In video mode LLM readiness is intentionally false; fresh controller
+        # mode/resource evidence is authoritative, not the LLM readiness flag.
+
     def _commit(self):
         self.state["state_version"] += 1
         self.state["updated_at"] = utc()
@@ -97,7 +186,7 @@ class Control:
                             (json.dumps(self.state, separators=(",", ":")),))
 
     def _fresh(self, node):
-        return node["ready"] and age_ms(node["updated_at"]) <= node["stale_after_ms"]
+        return node["ready"] and self._observation_current(node)
 
     def _counts(self, name):
         items = [r for r in self.state["requests"].values() if r["node"] == name]
@@ -121,7 +210,7 @@ class Control:
         async with self.lock:
             return self._node(name)
 
-    async def status(self):
+    async def status(self, principal=LOCAL_PRINCIPAL):
         async with self.lock:
             primary = self._node(PRIMARY)
             return {**{k: copy.deepcopy(self.state[k]) for k in (
@@ -131,7 +220,7 @@ class Control:
                 "ready": primary["ready"], "accepting": primary["accepting"],
                 "in_flight": primary["in_flight"], "stale_after_ms": self.ttl_ms,
                 "node_instance_id": primary["node_instance_id"],
-                "queue": {"source": "living-controller", **{s: sum(j["state"] == s for j in self.state["jobs"].values())
+                "queue": {"source": "living-controller", **{s: sum(j["state"] == s and j.get("principal") == principal for j in self.state["jobs"].values())
                                                           for s in ("queued", "running")}},
                 "nodes": [self._node(n) for n in (PRIMARY, SECONDARY)]}
 
@@ -157,11 +246,11 @@ class Control:
                 self.state["actual_mode"] = actual_mode
             self._commit()
 
-    def _idem(self, path, key, body):
+    def _idem(self, path, key, body, principal=LOCAL_PRINCIPAL):
         if not isinstance(key, str) or not 1 <= len(key) <= 128:
             raise Refused("IDEMPOTENCY_KEY_REQUIRED", 400)
         digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        identity = path + ":" + key  # one isolated control principal in v0.1
+        identity = self._identity(principal, path, key)
         saved = self.state["idempotency"].get(identity)
         if saved and saved["digest"] != digest:
             raise Refused("IDEMPOTENCY_CONFLICT", 409)
@@ -173,10 +262,10 @@ class Control:
         if body.get("gateway_epoch", self.state["gateway_epoch"]) != self.state["gateway_epoch"]:
             raise Refused("STATE_CONFLICT", 409)
 
-    async def admission(self, name, body, key):
+    async def admission(self, name, body, key, principal=LOCAL_PRINCIPAL):
         async with self.lock:
             self._node(name)
-            identity, digest, saved = self._idem("/nodes/" + name + "/admission", key, body)
+            identity, digest, saved = self._idem("/nodes/" + name + "/admission", key, body, principal)
             if saved:
                 # Replay never reopens admission or reports a pre-restart snapshot.
                 return self._node(name)
@@ -228,11 +317,11 @@ class Control:
         task.add_done_callback(self.tasks.discard)
         return task
 
-    async def transition(self, body, key):
+    async def transition(self, body, key, principal=LOCAL_PRINCIPAL):
         async with self.lock:
-            identity, digest, saved = self._idem("/transitions", key, body)
+            identity, digest, saved = self._idem("/transitions", key, body, principal)
             if saved:
-                return copy.deepcopy(self.state["transitions"][saved["id"]])
+                return self._view(self._owned("transitions", saved["id"], principal))
             self._version(body, self.state["state_version"])
             desired = body.get("desired_mode")
             if desired not in MODES:
@@ -244,7 +333,7 @@ class Control:
             if any(j["state"] == "running" for j in self.state["jobs"].values()):
                 raise Refused("VIDEO_JOB_RUNNING", 409)
             tid = str(uuid.uuid4())
-            record = dict(transition_id=tid, desired_mode=desired, state="running",
+            record = dict(transition_id=tid, principal=principal, desired_mode=desired, state="running",
                           transition_step="preflight", error=None, updated_at=utc())
             self.state["transitions"][tid] = record
             self.state.update(desired_mode=desired, transition_id=tid, transition_state="running",
@@ -252,13 +341,11 @@ class Control:
             self.state["idempotency"][identity] = dict(digest=digest, id=tid)
             self._commit()
         self._spawn(self._switch(tid))
-        return copy.deepcopy(record)
+        return self._view(record)
 
-    async def transition_status(self, tid):
+    async def transition_status(self, tid, principal=LOCAL_PRINCIPAL):
         async with self.lock:
-            if tid not in self.state["transitions"]:
-                raise Refused("NOT_FOUND", 404)
-            return copy.deepcopy(self.state["transitions"][tid])
+            return self._view(self._owned("transitions", tid, principal))
 
     async def _step(self, tid, step):
         async with self.lock:
@@ -349,56 +436,61 @@ class Control:
                 self.state["transitions"][tid].update(state="failed", error=code, updated_at=utc())
                 self._commit()
 
-    async def video_submit(self, body, key):
+    async def video_submit(self, body, key, principal=LOCAL_PRINCIPAL):
         async with self.lock:
-            identity, digest, saved = self._idem("/video-jobs", key, body)
+            identity, digest, saved = self._idem("/video-jobs", key, body, principal)
             if saved:
-                return copy.deepcopy(self.state["jobs"][saved["id"]])
+                # Recover the accepted receipt BEFORE readiness checks, including
+                # after disconnect/relogin/restart. Ownership is always required.
+                return self._view(self._owned("jobs", saved["id"], principal))
             if set(body) != {"workflow_ref", "inputs_ref"} or not all(isinstance(v, str) and 0 < len(v) <= 256 for v in body.values()):
                 raise Refused("INVALID_VIDEO_REQUEST", 400)
+            self._video_admissible()  # Same lock/transaction boundary as insert.
             jid = str(uuid.uuid4())
-            job = dict(job_id=jid, state="queued", progress=None, artifact_ref=None, error=None,
-                       updated_at=utc(), **body)
+            job = dict(job_id=jid, principal=principal, state="queued", progress=None,
+                       artifact_ref=None, error=None, updated_at=utc(), **body)
             self.state["jobs"][jid] = job
             self.state["idempotency"][identity] = dict(digest=digest, id=jid)
             self._commit()
-            run = self.state["actual_mode"] == "video" and self.state["transition_state"] != "running"
+            run = self.state["actual_mode"] == "video"
         if run:
             self._spawn(self._video_worker())
-        return copy.deepcopy(job)
+        return self._view(job)
 
-    async def video_status(self, jid):
+    async def video_status(self, jid, principal=LOCAL_PRINCIPAL):
         async with self.lock:
-            if jid not in self.state["jobs"]:
-                raise Refused("NOT_FOUND", 404)
-            return copy.deepcopy(self.state["jobs"][jid])
+            return self._view(self._owned("jobs", jid, principal))
 
-    async def video_cancel(self, jid, body, key):
+    async def video_cancel(self, jid, body, key, principal=LOCAL_PRINCIPAL):
         async with self.lock:
-            identity, digest, saved = self._idem("/video-jobs/" + jid + "/cancel", key, body)
+            # Check ownership before even looking up cancellation idempotency.
+            job = self._owned("jobs", jid, principal)
+            identity, digest, saved = self._idem("/video-jobs/" + jid + "/cancel", key, body, principal)
             if saved:
-                return copy.deepcopy(self.state["jobs"][jid])
-            job = self.state["jobs"].get(jid)
-            if not job:
-                raise Refused("NOT_FOUND", 404)
+                return self._view(job)
             if job["state"] == "running":
-                # Existing H3 adapter has no proven graceful cancellation.
                 raise Refused("SAFE_CANCELLATION_UNAVAILABLE", 409)
             if job["state"] == "queued":
                 job.update(state="cancelled", updated_at=utc())
             self.state["idempotency"][identity] = dict(digest=digest, id=jid)
             self._commit()
-            return copy.deepcopy(job)
+            return self._view(job)
 
     async def _video_worker(self):
         processed = False
+        restore_principal = LOCAL_PRINCIPAL
         while True:
             async with self.lock:
                 if self.state["actual_mode"] != "video" or self.state["transition_state"] == "running":
                     return
+                try:
+                    self._video_admissible()
+                except Refused:
+                    return
                 if any(j["state"] == "running" for j in self.state["jobs"].values()):
                     return
-                job = next((j for j in self.state["jobs"].values() if j["state"] == "queued"), None)
+                job = next((j for j in self.state["jobs"].values()
+                            if j["state"] == "queued" and j.get("principal")), None)
                 if job is None:
                     restore = ({"desired_mode": "inference", "state_version": self.state["state_version"]}
                                if processed else None)
@@ -410,12 +502,13 @@ class Control:
             if saved is None:
                 if restore:
                     try:
-                        await self.transition(restore, "queue-complete-" + str(restore["state_version"]))
+                        await self.transition(restore, "queue-complete-" + str(restore["state_version"]), restore_principal)
                     except Refused:
                         # A newer operator action wins; never force a stale transition.
                         pass
                 return
             processed = True
+            restore_principal = saved["principal"]
             try:
                 result = await self.runtime.run_video(saved)
                 if not result.get("artifact_ref") or not result.get("receipt"):

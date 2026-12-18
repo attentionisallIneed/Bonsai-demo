@@ -43,7 +43,7 @@ async def main(args):
                                        control, counter, counter.fingerprint)
             runner, public_url = await serve(public_app(gateway))
             runners.append(runner)
-            runner, control_url = await serve(control_app(control, "fixture-control"))
+            runner, control_url = await serve(control_app(control, "fixture-control", principal="fixture-owner"))
             runners.append(runner)
             for node, instance in ((PRIMARY, "fixture-primary"), (SECONDARY, "fixture-secondary")):
                 await control.reconcile(node, instance=instance, ready=True, idle=True,

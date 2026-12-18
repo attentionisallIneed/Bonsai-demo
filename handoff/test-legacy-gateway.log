@@ -18,6 +18,6 @@ test_unavailable_before_generation_switches_only_in_auto (test_qwen4_gateway.Gat
 test_unknown_context_keeps_healthy_node_available (test_qwen4_gateway.GatewayTests.test_unknown_context_keeps_healthy_node_available) ... ok
 
 ----------------------------------------------------------------------
-Ran 18 tests in 0.799s
+Ran 18 tests in 0.843s
 
 OK

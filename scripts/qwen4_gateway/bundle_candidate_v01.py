@@ -17,6 +17,8 @@ FILES = [
     "scripts/qwen4_gateway/vendor_h3/motion_workflow/submission.py",
     "scripts/qwen4_gateway/vendor_h3/PROVENANCE.json",
     "tests/test_control_v01.py", "tests/test_qwen4_gateway.py", "tests/probe_mock_v01.py",
+    "tests/test_video_security_v01.py", "handoff/test-video-security-v01.log",
+    "handoff/SECURITY-FIX-V01.md",
     "scripts/qwen4_gateway/sleep_v01.py",
     "handoff/contract-v0.1.fixture.json", "handoff/CONTROL-V01.md",
     "handoff/test-control-v01.log", "handoff/test-legacy-gateway.log",

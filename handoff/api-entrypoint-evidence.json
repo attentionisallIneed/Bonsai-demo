@@ -3,14 +3,14 @@
   "physical_3060_contacted": false,
   "gpu_generation": false,
   "entrypoints": {
-    "public_base": "http://127.0.0.1:62096",
-    "control_base": "http://127.0.0.1:62097"
+    "public_base": "http://127.0.0.1:55187",
+    "control_base": "http://127.0.0.1:55188"
   },
-  "job_id": "dc8160db-8597-4d5e-9206-3d4c4a5933fa",
-  "transition_id": "3ea578a9-24bc-4011-a1d6-b4c49d5f38c3",
+  "job_id": "d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
+  "transition_id": "5b394bf9-21f5-4934-86fc-e4bd7306b2a4",
   "duplicate_job_same_id": true,
-  "video_receipt": "750c60af-d5da-4631-940c-93a8f2e09794",
-  "artifact_ref": "fixture://dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+  "video_receipt": "515c6111-40bc-4d36-b635-7cc552e91dbd",
+  "artifact_ref": "fixture://d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
   "artifact_is_real_video": false,
   "restored_mode": "inference",
   "observations": [
@@ -23,7 +23,7 @@
     {
       "path": "/v1/chat/completions",
       "http_status": 200,
-      "request_id": "24cffaea-3d94-4391-85fd-e32a65926761",
+      "request_id": "e95afbdd-f8ed-46ca-8fa3-b6852b604802",
       "actual_node": "qwen4-5070ti"
     },
     {
@@ -51,31 +51,37 @@
       "actual_node": null
     },
     {
-      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "path": "/control/v1/video-jobs/d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
       "http_status": 200,
       "request_id": null,
       "actual_node": null
     },
     {
-      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "path": "/control/v1/video-jobs/d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
       "http_status": 200,
       "request_id": null,
       "actual_node": null
     },
     {
-      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "path": "/control/v1/video-jobs/d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
       "http_status": 200,
       "request_id": null,
       "actual_node": null
     },
     {
-      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "path": "/control/v1/video-jobs/d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
       "http_status": 200,
       "request_id": null,
       "actual_node": null
     },
     {
-      "path": "/control/v1/video-jobs/dc8160db-8597-4d5e-9206-3d4c4a5933fa",
+      "path": "/control/v1/video-jobs/d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
+      "http_status": 200,
+      "request_id": null,
+      "actual_node": null
+    },
+    {
+      "path": "/control/v1/video-jobs/d3b22b0d-c0fe-48e4-8b6b-f60b1174566a",
       "http_status": 200,
       "request_id": null,
       "actual_node": null
@@ -89,7 +95,7 @@
     {
       "path": "/v1/chat/completions",
       "http_status": 200,
-      "request_id": "d1dfa6a7-e2f6-49d2-b0d7-1123ba5f3634",
+      "request_id": "d1983787-8fbc-4f93-91e1-e1ed2bf8743e",
       "actual_node": "qwen4-5070ti"
     }
   ]

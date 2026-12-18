@@ -1,5 +1,4 @@
-test_backup_unavailable_does_not_release_primary (test_control_v01.CandidateHTTP.test_backup_unavailable_does_not_release_primary) ... Executing <Task pending name='Task-1' coro=<CandidateHTTP.asyncSetUp() running at C:\Users\first\qwen-control-v01\tests\test_control_v01.py:32> cb=[_run_until_complete_cb() at C:\Users\first\AppData\Roaming\uv\python\cpython-3.13.6-windows-x86_64-none\Lib\asyncio\base_events.py:181] created at C:\Users\first\AppData\Roaming\uv\python\cpython-3.13.6-windows-x86_64-none\Lib\asyncio\runners.py:100> took 0.121 seconds
-ok
+test_backup_unavailable_does_not_release_primary (test_control_v01.CandidateHTTP.test_backup_unavailable_does_not_release_primary) ... ok
 test_context_window_smaller_than_64k_is_respected (test_control_v01.CandidateHTTP.test_context_window_smaller_than_64k_is_respected) ... ok
 test_correlation_and_legacy_route (test_control_v01.CandidateHTTP.test_correlation_and_legacy_route) ... ok
 test_failed_load_does_not_resume_admission (test_control_v01.CandidateHTTP.test_failed_load_does_not_resume_admission) ... ok
@@ -15,16 +14,16 @@ test_strict_budget_and_template_identity (test_control_v01.CandidateHTTP.test_st
 test_timeout_preserves_old_stream (test_control_v01.CandidateHTTP.test_timeout_preserves_old_stream) ... ok
 test_uncertain_stream_never_replays_and_blocks_switch (test_control_v01.CandidateHTTP.test_uncertain_stream_never_replays_and_blocks_switch) ... ok
 test_video_failure_blocks_following_job_and_restore (test_control_v01.CandidateHTTP.test_video_failure_blocks_following_job_and_restore) ... ok
-{"stage": "C:\\Users\\first\\AppData\\Local\\Temp\\tmp_1d6mky7\\receipts\\d30ca45d-5193-4e02-a442-6c7ed60fdc2d", "prompt_id": "4218518c-9993-4938-93e0-c39aabb82038"}
-{"stage": "C:\\Users\\first\\AppData\\Local\\Temp\\tmp_1d6mky7\\receipts\\c7260955-77dc-4a0d-b408-51cd316e2b40", "prompt_id": "c99c77d0-b654-493f-a0c8-d656967ab158"}
-{"stage": "C:\\Users\\first\\AppData\\Local\\Temp\\tmp_1d6mky7\\receipts\\d30ca45d-5193-4e02-a442-6c7ed60fdc2d", "prompt_id": "4218518c-9993-4938-93e0-c39aabb82038"}
+{"stage": "C:\\Users\\first\\AppData\\Local\\Temp\\tmp8ngrj7bp\\receipts\\014f67b6-d492-4d7b-939f-bb12840bdde6", "prompt_id": "22e1582e-81ed-45fb-9d64-3b1b1623d0c7"}
+{"stage": "C:\\Users\\first\\AppData\\Local\\Temp\\tmp8ngrj7bp\\receipts\\b04cdf5b-bc17-4ddb-ad45-c9eef7696b8f", "prompt_id": "5c27d9f7-c91f-4413-ba79-fac4a12f6aa1"}
+{"stage": "C:\\Users\\first\\AppData\\Local\\Temp\\tmp8ngrj7bp\\receipts\\014f67b6-d492-4d7b-939f-bb12840bdde6", "prompt_id": "22e1582e-81ed-45fb-9d64-3b1b1623d0c7"}
 test_video_fifo_uses_real_fake_process_and_existing_h3_receipt (test_control_v01.CandidateHTTP.test_video_fifo_uses_real_fake_process_and_existing_h3_receipt) ... ok
-test_restart_does_not_zero_unknown_or_resubmit (test_control_v01.Persistence.test_restart_does_not_zero_unknown_or_resubmit) ... Executing <Task finished name='Task-645' coro=<Persistence.test_restart_does_not_zero_unknown_or_resubmit() done, defined at C:\Users\first\qwen-control-v01\tests\test_control_v01.py:352> result=None created at C:\Users\first\AppData\Roaming\uv\python\cpython-3.13.6-windows-x86_64-none\Lib\asyncio\runners.py:100> took 0.132 seconds
+test_restart_does_not_zero_unknown_or_resubmit (test_control_v01.Persistence.test_restart_does_not_zero_unknown_or_resubmit) ... Executing <Task finished name='Task-643' coro=<Persistence.test_restart_does_not_zero_unknown_or_resubmit() done, defined at C:\Users\first\qwen-control-v01\tests\test_control_v01.py:354> result=None created at C:\Users\first\AppData\Roaming\uv\python\cpython-3.13.6-windows-x86_64-none\Lib\asyncio\runners.py:100> took 0.155 seconds
 ok
 test_sleep_adapter_cannot_be_armed_for_production (test_control_v01.SleepAdapterTests.test_sleep_adapter_cannot_be_armed_for_production) ... ok
 test_sleep_ram_guard_and_release_evidence (test_control_v01.SleepAdapterTests.test_sleep_ram_guard_and_release_evidence) ... ok
 
 ----------------------------------------------------------------------
-Ran 20 tests in 3.008s
+Ran 20 tests in 4.870s
 
 OK

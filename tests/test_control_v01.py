@@ -36,7 +36,7 @@ class CandidateHTTP(unittest.IsolatedAsyncioTestCase):
         self.gateway = CandidateGateway(backends, "fixture-public", self.root, self.root / "catalog.json",
                                         self.control, self.counter, self.counter.fingerprint)
         self.public = TestServer(public_app(self.gateway), host="127.0.0.1")
-        self.private = TestServer(control_app(self.control, "fixture-control"), host="127.0.0.1")
+        self.private = TestServer(control_app(self.control, "fixture-control", principal="fixture-owner"), host="127.0.0.1")
         await self.public.start_server()
         await self.private.start_server()
         self.servers += [self.public, self.private]
@@ -289,6 +289,8 @@ class CandidateHTTP(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.005)
         self.assertEqual(restored["actual_mode"], "inference")
         self.assertTrue(restored["accepting"])
+        code, automatic = await self.manage("/transitions/" + restored["transition_id"])
+        self.assertEqual((code, automatic["state"]), (200, "succeeded"))
 
     async def test_game_requires_explicit_return(self):
         _, transition = await self.switch("game")

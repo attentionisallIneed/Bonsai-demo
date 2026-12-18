@@ -64,8 +64,8 @@ Video body: {"workflow_ref":"fixture","inputs_ref":"fixture"}.
 Cancel body: {}.
 Admission and transition may additionally supply gateway_epoch.
 Identical method/path/key/body returns the same resource without reapplying;
-changed body under the same key returns 409. One isolated control principal is
-supported; production multi-principal authorization is not implemented.
+changed body under the same key returns 409. Stable server-authenticated principals scope idempotency and resource ownership.
+See SECURITY-FIX-V01.md for explicit authentication wiring and schema-1 migration.
 
 Control is authoritative for mode, transition and video job state. Gateway
 registration is authoritative for accepting/in_flight. Node observations must
@@ -145,3 +145,5 @@ legacy deploy.py: it restarts the public gateway. No push or merge is authorized
 The isolated sleep_v01 adapter reuses the existing /metrics, /v1/status, /sleep and /wake contract. It rejects unproven RAM budgets, non-idle metrics and missing external-sleep/VRAM evidence. It accepts only injected simulated transport; /wake alone never proves inference readiness.
 
 Source-checked Basalt detail: external_sleep/asleep/auto_load are read from /v1/status, not assumed to exist at the /metrics root. No real endpoint was called.
+
+Security correction: new video intents fail closed on unknown/stale state; accepted receipts replay before readiness checks within their owner namespace. See SECURITY-FIX-V01.md. Control app construction now requires an explicit stable principal or server-side credentials mapping. Public inference gateway interfaces are unchanged.

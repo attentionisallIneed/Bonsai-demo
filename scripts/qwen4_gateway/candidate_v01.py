@@ -15,6 +15,13 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 @dataclass(frozen=True)
+class Principal:
+    name: str
+    scopes: frozenset = frozenset({"control:read", "control:write", "video:read", "video:write"})
+    # No cross-owner resource traversal scope exists in this candidate.
+
+
+@dataclass(frozen=True)
 class BudgetEvidence:
     prompt_tokens: int
     model_fingerprint: str
@@ -174,16 +181,51 @@ def public_app(gateway):
     return app
 
 
-def control_app(control, token):
-    if not token:
-        raise ValueError("Control token required")
+def control_app(control, token=None, *, principal=None, credentials=None):
+    """Map server-held credentials to stable principals, never client assertions.
+    Single-token compatibility requires an explicit principal. Credential rotation
+    maps new sessions to the same Principal; tokens are never persisted as owners.
+    """
+    if credentials is not None:
+        if token is not None or principal is not None:
+            raise ValueError("Choose credentials mapping or token + principal")
+        identities = dict(credentials)
+    else:
+        if not token or principal is None:
+            raise ValueError("An explicit stable principal is required")
+        identities = {token: principal}
+    if not identities:
+        raise ValueError("At least one authenticated principal is required")
+    resolved = {}
+    for secret, identity in identities.items():
+        if not isinstance(secret, str) or not secret:
+            raise ValueError("Invalid credential configuration")
+        identity = Principal(identity) if isinstance(identity, str) else identity
+        if not isinstance(identity, Principal):
+            raise ValueError("Invalid principal configuration")
+        control._principal(identity.name)
+        resolved[secret] = identity
+
+    principal_key = web.RequestKey("authenticated_principal", Principal)
+
+    def require(request, scope):
+        identity = request[principal_key]
+        if scope not in identity.scopes:
+            raise Refused("FORBIDDEN", 403)
+        return identity.name
 
     @web.middleware
     async def authenticated(request, handler):
-        # No CORS, no browser-persisted key, no query-string authentication.
-        auth = request.headers.get("Authorization", "")
-        if not secrets.compare_digest(auth, "Bearer " + token):
-            return web.json_response({"error": {"type": "control_error", "code": "UNAUTHORIZED"}}, status=401)
+        # No query/header/body field supplied by the caller can set an owner.
+        auth = request.headers.get("Authorization", "").encode()
+        identity = None
+        for secret, candidate in resolved.items():
+            if secrets.compare_digest(auth, ("Bearer " + secret).encode()):
+                identity = candidate
+        if identity is None:
+            return web.json_response({"error": {"type": "control_error", "code": "UNAUTHORIZED"}},
+                                     status=401, headers=NO_STORE)
+        request[principal_key] = identity
         try:
             return await handler(request)
         except Refused as exc:
@@ -195,14 +237,16 @@ def control_app(control, token):
 
     async def get(request):
         kind = request.match_info.get("kind")
-        if "node" in request.match_info:
-            data = await control.node_status(request.match_info["node"])
-        elif kind == "transitions":
-            data = await control.transition_status(request.match_info["id"])
-        elif kind == "video-jobs":
-            data = await control.video_status(request.match_info["id"])
+        if kind == "video-jobs":
+            data = await control.video_status(request.match_info["id"], require(request, "video:read"))
         else:
-            data = await control.status()
+            owner = require(request, "control:read")
+            if "node" in request.match_info:
+                data = await control.node_status(request.match_info["node"])
+            elif kind == "transitions":
+                data = await control.transition_status(request.match_info["id"], owner)
+            else:
+                data = await control.status(owner)
         return web.json_response(data, headers=NO_STORE)
 
     async def post(request):
@@ -211,16 +255,16 @@ def control_app(control, token):
             raise Refused("INVALID_BODY", 400)
         key = request.headers.get("Idempotency-Key")
         if "node" in request.match_info:
-            data = await control.admission(request.match_info["node"], body, key)
+            data = await control.admission(request.match_info["node"], body, key, require(request, "control:write"))
             code = 200
         elif request.match_info.get("id"):
-            data = await control.video_cancel(request.match_info["id"], body, key)
+            data = await control.video_cancel(request.match_info["id"], body, key, require(request, "video:write"))
             code = 200
         elif request.path.endswith("/transitions"):
-            data = await control.transition(body, key)
+            data = await control.transition(body, key, require(request, "control:write"))
             code = 202
         else:
-            data = await control.video_submit(body, key)
+            data = await control.video_submit(body, key, require(request, "video:write"))
             code = 202
         return web.json_response(data, status=code, headers=NO_STORE)
 

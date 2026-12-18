@@ -82,6 +82,8 @@
     "idempotency": "All POSTs require Idempotency-Key; same path/key/body returns the original resource; changed body returns 409",
     "time": "UTC updated_at; stale_after_ms is a TTL; stale state fails closed",
     "in_flight": "unknown count is null; uncertain blocks transitions",
-    "requests": "X-Request-ID, X-Qwen-Route, X-Qwen-Node; SSE response body preserved"
+    "requests": "X-Request-ID, X-Qwen-Route, X-Qwen-Node; SSE response body preserved",
+    "identity": "Trusted server-authenticated stable principal; never a caller owner field. POST replay is scoped by principal/path/key; task GET/cancel require owner; foreign task 404.",
+    "new_video_admission": "New key: unknown 503 DEPENDENCY_UNKNOWN, stale 503 STATE_STALE, no insert. Existing owner same key/body recovers original job before readiness checks; changed payload 409."
   }
 }

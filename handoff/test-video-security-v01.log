@@ -1,0 +1,16 @@
+test_explicit_migration_keeps_jobs_receipts_keys_and_restart_isolation (test_video_security_v01.LegacyMigration.test_explicit_migration_keeps_jobs_receipts_keys_and_restart_isolation) ... ok
+test_unbound_legacy_is_preserved_not_claimed_by_first_login (test_video_security_v01.LegacyMigration.test_unbound_legacy_is_preserved_not_claimed_by_first_login) ... ok
+test_owner_cancel_replay_survives_unknown (test_video_security_v01.VideoSecurityHTTP.test_owner_cancel_replay_survives_unknown) ... ok
+test_restart_rotated_session_same_owner_recovery_cross_owner_denial (test_video_security_v01.VideoSecurityHTTP.test_restart_rotated_session_same_owner_recovery_cross_owner_denial) ... ok
+test_same_key_is_principal_scoped_and_unknown_cannot_claim (test_video_security_v01.VideoSecurityHTTP.test_same_key_is_principal_scoped_and_unknown_cannot_claim) ... ok
+test_same_principal_receipt_before_readiness_and_payload_conflict (test_video_security_v01.VideoSecurityHTTP.test_same_principal_receipt_before_readiness_and_payload_conflict) ... ok
+test_scope_enforcement_and_explicit_server_identity (test_video_security_v01.VideoSecurityHTTP.test_scope_enforcement_and_explicit_server_identity) ... ok
+test_second_valid_principal_cannot_get_cancel_or_spoof_owner (test_video_security_v01.VideoSecurityHTTP.test_second_valid_principal_cannot_get_cancel_or_spoof_owner) ... ok
+test_stale_and_invalid_observation_503_without_insert (test_video_security_v01.VideoSecurityHTTP.test_stale_and_invalid_observation_503_without_insert) ... ok
+test_unknown_new_submission_503_without_any_insert (test_video_security_v01.VideoSecurityHTTP.test_unknown_new_submission_503_without_any_insert) ... ok
+test_worker_rechecks_freshness_before_running_accepted_job (test_video_security_v01.VideoSecurityHTTP.test_worker_rechecks_freshness_before_running_accepted_job) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.432s
+
+OK
