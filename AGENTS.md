@@ -1,3 +1,11 @@
+# 书房 RTX 3060 分支约定
+
+书房的 LLM（`G:\qwen4-3060`）和生图（`G:\imagen`）是两个独立仓库。两边的日常开发、提交和同步都使用各自的 `codex/study-rtx3060` 分支，跟踪 `origin/codex/study-rtx3060`。
+
+- 修改前在涉及的每个仓库运行 `git status -sb`，核对当前分支、上游和未提交改动。分支或上游不符时，先保护本地改动并核实目标，避免把改动带到其他分支。
+- 用户说“更新到最新”或“同步”时，只对照本仓库的书房远端分支。拉取时使用 `git pull --ff-only origin codex/study-rtx3060`，推送时使用 `git push origin codex/study-rtx3060`。若历史分叉，先说明差异，不强推或重置。
+- LLM 的旧分支 `codex/qwen4-rtx3060` 已包含客厅 RTX 5070 Ti 的代码。除非用户明确要求跨分支移植，否则不要从该分支、`main` 或其他分支合并、变基、挑选提交或复制代码到书房分支。
+
 # Agent guide — tuning the Bonsai demo
 
 For AI agents (and humans) helping someone set up this demo. Goal: pick the right
