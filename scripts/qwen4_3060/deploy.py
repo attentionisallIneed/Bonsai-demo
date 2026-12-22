@@ -1,4 +1,4 @@
-"""Run the Windows RTX 3060 text API and optionally publish a measured instance."""
+"""Run the Windows RTX 3060 API with optional vision and publish a measured instance."""
 import argparse
 from contextlib import ExitStack, contextmanager
 import csv
@@ -259,6 +259,76 @@ def api_key(path):
     return key
 
 
+# Only patch the pinned ExpertsFirst GGUF. Keep the original file and all
+# reasoning-on / tool serialization branches intact, including special tokens.
+TEMPLATE_SHA256 = "fa5c7fb06ab489f810663114f507c0473460162d89721c3b6b85081a1b65da4f"
+EFFORT_HEADER = r"{{- '<|im_start|>system\n' + 'Reasoning effort is set to ' + effort + '.' -}}"
+
+
+def direct_template(model, run):
+    # The verified first shard has this GGUF string in the first 11 MiB.
+    # Match key length, name, STRING type, then the uint64 value length.
+    name = b"tokenizer.chat_template"
+    field = len(name).to_bytes(8, "little") + name + (8).to_bytes(4, "little")
+    with model.open("rb") as src:
+        header = src.read(16 << 20)
+    offset = header.find(field)
+    if offset == -1:
+        raise ValueError("Missing Qwen4 template in pinned GGUF")
+    offset += len(field)
+    size = int.from_bytes(header[offset:offset + 8], "little")
+    template = header[offset + 8:offset + 8 + size]
+    if len(template) != size or hashlib.sha256(template).hexdigest() != TEMPLATE_SHA256:
+        raise ValueError("Unknown Qwen4 template; review the model before overriding it")
+    text = template.decode("utf-8")
+    if text.count(EFFORT_HEADER) != 1:
+        raise ValueError("Expected a single Qwen4 effort header")
+    direct = r"{%- if effort == 'off' -%}{{- '\nAnswer directly.' -}}{%- endif -%}"
+    dest = run / "qwen4-direct.jinja"
+    dest.write_bytes(text.replace(EFFORT_HEADER, EFFORT_HEADER + "\n" + direct).encode("utf-8"))
+    return dest
+
+
+def vision_args(vision):
+    if vision == "off":
+        return ["--no-mmproj"]
+    if vision not in ("cpu", "gpu"):
+        raise ValueError("vision must be off, cpu or gpu")
+    name, size, _ = ASSETS["mmproj"]
+    projector = MODELS / name
+    if not projector.is_file() or projector.stat().st_size != size:
+        raise ValueError(f"Missing or incomplete vision projector: {projector}")
+    return ["--mmproj", projector, "--no-mmproj-offload" if vision == "cpu" else "--mmproj-offload"]
+
+
+def verify_vision(key):
+    req = request.Request(LOCAL + "/props", headers={"Authorization": "Bearer " + key})
+    with request.build_opener(NoRedirect()).open(req, timeout=10) as resp:
+        if json.load(resp).get("modalities", {}).get("vision") is not True:
+            raise RuntimeError("Local server started without image input")
+
+
+def server_command(binary, model, keyfile, *, context, reserve_mib, cache_ram_mib, port=18081,
+                   parallel=1, kv_type="f16", ctx_checkpoints=32, vision="off"):
+    # The profile defines the window per client. Separate slots must not split it.
+    slots = ["--no-kv-unified", "--no-cache-idle-slots"] if parallel > 1 else []
+    return [binary, "-m", model, "--alias", ALIAS, "--host", "127.0.0.1", "--port", str(port),
+            "--device", "CUDA0", "--fit", "on", "--fit-target", str(reserve_mib),
+            "-c", str(context * parallel), "-np", str(parallel), *slots, "-b", "128", "-ub", "64",
+            "--cache-type-k", kv_type, "--cache-type-v", kv_type, "--ctx-checkpoints", str(ctx_checkpoints),
+            "--load-mode", "mmap", "--lazy-mode", "on", "-fa", "on", "--jinja",
+            "--cache-ram", str(cache_ram_mib), "--reasoning", "off", *vision_args(vision),
+            "--no-agent", "--no-ui", "--log-verbosity", "4", "--api-key-file", keyfile]
+
+
+def verify_slots(key, context, parallel):
+    req = request.Request(LOCAL + "/slots", headers={"Authorization": "Bearer " + key})
+    with request.build_opener(NoRedirect()).open(req, timeout=10) as resp:
+        slots = json.load(resp)
+    if len(slots) != parallel or any(slot.get("n_ctx", 0) < context for slot in slots):
+        raise RuntimeError(f"Expected {parallel} slots with at least {context} tokens each")
+
+
 def deploy(args):
     import msvcrt
     WORK.mkdir(parents=True, exist_ok=True)
@@ -280,14 +350,17 @@ def deploy(args):
             raise RuntimeError(f"CUDA runtime could not select the RTX 3060:\n{devices}")
         MODELS.mkdir(parents=True, exist_ok=True)
         needed = 0
-        for name, size, _ in ASSETS["model"]:
+        assets = list(ASSETS["model"])
+        if args.vision != "off":
+            assets.append(ASSETS["mmproj"])
+        for name, size, _ in assets:
             if not (MODELS / name).exists():
                 partial = MODELS / (name + ".part")
                 needed += max(0, size - (partial.stat().st_size if partial.exists() else 0))
         if shutil.disk_usage(MODELS).free < needed + (256 << 20):
             raise RuntimeError(f"Insufficient disk space for {needed:,} remaining model bytes and run logs")
         shards = []
-        for item in ASSETS["model"]:
+        for item in assets:
             if (WORK / "stop").exists():
                 raise KeyboardInterrupt
             shards.append(fetch(MODELS, ASSETS["model_base"], item))
@@ -295,12 +368,11 @@ def deploy(args):
             raise KeyboardInterrupt
         keyfile = private / "api.key"
         key = api_key(keyfile)
-        args_server = [binary, "-m", shards[0], "--alias", ALIAS, "--host", "127.0.0.1", "--port", "18081",
-                       "--device", "CUDA0", "--fit", "on", "--fit-target", str(args.reserve_mib),
-                       "-c", str(args.context), "-np", "1", "-b", "128", "-ub", "64",
-                       "--load-mode", "mmap", "--lazy-mode", "on", "-fa", "on", "--jinja",
-                       "--reasoning", "off", "--no-mmproj", "--no-agent", "--no-ui",
-                       "--log-verbosity", "4", "--api-key-file", keyfile]
+        args_server = server_command(binary, shards[0], keyfile, context=args.context,
+                                     parallel=args.parallel, kv_type=args.kv_type, ctx_checkpoints=args.ctx_checkpoints,
+                                     reserve_mib=args.reserve_mib, cache_ram_mib=args.cache_ram_mib, vision=args.vision)
+        if not args.stock_template:
+            args_server.extend(["--chat-template-file", direct_template(shards[0], run)])
         log = run / "server.log"
         server = stack.enter_context(child(args_server, env, log))
         for _ in range(300):
@@ -315,13 +387,18 @@ def deploy(args):
         else:
             raise RuntimeError(f"Local server failed to become ready. See {log}")
         verify_api(LOCAL, key)
+        verify_slots(key, args.context, args.parallel)
+        if args.vision != "off":
+            verify_vision(key)
         if not re.search(r"offloaded [1-9]\d*/\d+ layers to GPU", log.read_text(errors="replace")):
             raise RuntimeError(f"Missing evidence of GPU layer offload. See {log}")
         benchmark(binary, key, run, args.min_tps)
         check_running(server, log)
         tunnel, url = publish(stack, key, env, run, server, frp) if args.publish else (None, LOCAL)
         ready = {"model": ALIAS, "base_url": url + "/v1", "key_file": str(keyfile),
-                 "report": str(run / "benchmark.json"), "supervisor_pid": os.getpid()}
+                 "context": args.context, "cache_ram_mib": args.cache_ram_mib, "reserve_mib": args.reserve_mib,
+                 "parallel": args.parallel, "kv_type": args.kv_type, "ctx_checkpoints": args.ctx_checkpoints,
+                 "vision": args.vision, "report": str(run / "benchmark.json"), "supervisor_pid": os.getpid()}
         state = WORK / "ready.json"
         temp = state.with_suffix(".tmp")
         temp.write_text(json.dumps(ready, indent=2), encoding="utf-8")
@@ -337,17 +414,28 @@ def deploy(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stock-template", action="store_true", help="use the original embedded GGUF template")
     parser.add_argument("--publish", action="store_true", help="start HTTPS tunnel after local checks")
     parser.add_argument("--tunnel", choices=("frp", "cloudflare"), default="frp")
     parser.add_argument("--min-tps", type=float, default=8, help="minimum median decode tokens/s")
-    parser.add_argument("--context", type=int, default=4096)
+    parser.add_argument("--context", type=int, default=4096, help="tokens per slot")
+    parser.add_argument("--parallel", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--kv-type", choices=("f16", "q8_0"), default="f16")
+    parser.add_argument("--vision", choices=("off", "cpu", "gpu"), default="off",
+                        help="load the matching Q8 vision projector on CPU or GPU")
+    parser.add_argument("--ctx-checkpoints", type=int, default=32, help="maximum checkpoints per slot")
     parser.add_argument("--reserve-mib", type=int, default=768, help="VRAM headroom for automatic placement")
+    parser.add_argument("--cache-ram-mib", type=int, default=8192, help="host prompt cache limit in MiB")
     parser.add_argument("--stop", action="store_true", help="request orderly shutdown of this checkout's run")
     args = parser.parse_args()
     if args.stop:
         if WORK.is_dir():
             (WORK / "stop").touch()
         return
+    if not 0 <= args.cache_ram_mib <= 16384:
+        parser.error("use a prompt cache limit of 0 to 16384 MiB")
+    if not 0 <= args.ctx_checkpoints <= 32:
+        parser.error("use 0 to 32 context checkpoints")
     if not math.isfinite(args.min_tps) or args.min_tps <= 0 or args.context < 512 or args.reserve_mib < 1:
         parser.error("use a positive throughput and VRAM margin, and context >= 512")
     if sys.platform != "win32":
