@@ -65,6 +65,14 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, obj):
+        if isinstance(obj, bytes):
+            self.send_response(status)
+            self.send_header("Content-Type", "audio/flac")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(obj)))
+            self.end_headers()
+            self.wfile.write(obj)
+            return
         data = json.dumps(obj, ensure_ascii=False, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -82,6 +90,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin"):
             raise Refused("请使用控制中心后端连接。", "ORIGIN_DENIED", 403)
         path = self.path.removeprefix(PATH) if self.path.startswith(PATH) else ""
+        if path.startswith("music/"):
+            music = ctl.workers.get("music")
+            if not music or not music.observe()["ready"]:
+                raise Refused("音乐服务未就绪。")
+            return music.forward(self.command, path[5:], self)
         if self.command == "GET":
             if path == "status":
                 return 200, ctl.status()

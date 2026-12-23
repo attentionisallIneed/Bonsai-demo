@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('Qwen4', 'Image', 'Video', 'Game', 'Stop', 'Status')][string]$Action,
+    [ValidateSet('Qwen4', 'Image', 'Video', 'Music', 'Game', 'Stop', 'Status')][string]$Action,
     [ValidateSet('Original', 'Uncensored')][string]$Variant,
     [ValidateRange(4096, 131072)][int]$ContextSize,
     [switch]$NoBrowser
@@ -12,6 +12,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'scripts\mode_client.ps1')
 $pageNames = @{ inference = '打开聊天网页'; image = '打开 Imagen'; video = '打开 H3 视频' }
 $modeNames = @{ inference = 'AI 推理'; image = 'H3 图像'; video = 'H3 视频'; game = '游戏模式'; idle = '待机'; unknown = '未知' }
+$pageNames.music = '打开音乐工作台'
+$modeNames.music = '音乐生成'
 $imagenHint = '生成图片时，请在 Imagen 中选择「本地 H3」，避免使用云端模型。'
 
 function Open-ModePage($status) {
@@ -19,6 +21,7 @@ function Open-ModePage($status) {
     switch ($status.actual_mode) {
         'inference' { Start-Process 'http://127.0.0.1:8081' }
         'video' { Start-Process 'http://127.0.0.1:8192' }
+        'music' { Start-Process 'http://127.0.0.1:23765/' }
         'image' {
             # Imagen's own desktop launcher owns its browser sign-in.
             $imagen = 'C:\projects\imagen'
@@ -35,7 +38,7 @@ function Open-ModePage($status) {
 function Invoke-ModeCommand {
     $status = Receive-ModeResult (Start-ModeRequest)
     if ($Action -eq 'Status') { return ($status | ConvertTo-Json -Depth 8) }
-    $mode = @{ Qwen4 = 'inference'; Image = 'image'; Video = 'video'; Game = 'game'; Stop = 'idle' }[$Action]
+    $mode = @{ Qwen4 = 'inference'; Image = 'image'; Video = 'video'; Music = 'music'; Game = 'game'; Stop = 'idle' }[$Action]
     $body = New-ModeTransition $mode $status
     if ($mode -eq 'inference') {
         $settings = $status.settings

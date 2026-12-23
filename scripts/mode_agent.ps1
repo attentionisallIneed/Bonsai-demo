@@ -41,6 +41,7 @@ function Get-AgentReport($state) {
         $state.in_flight.known -ne $true -or $state.in_flight.count -ne 0
     $accepts = switch ($actual) {
         'inference' { $state.accepting -eq $true }
+        'music' { $state.music_accepting -eq $true }
         'image' { $state.image_accepting -eq $true }
         'video' {
             if ($null -ne $state.video_accepting) { $state.video_accepting -eq $true }
@@ -54,18 +55,19 @@ function Get-AgentReport($state) {
         ready = $state.ready; service_accepting = $available; busy = $busy
         can_submit = $available -and (!$busy -or $actual -eq 'inference')
         in_flight = $state.in_flight.count; video_slot = $videoSlot
-        running = $state.queue.running; queued = $state.queue.queued
+        running = $(if ($state.music) { $state.music.running } else { $state.queue.running })
+        queued = $(if ($state.music) { $state.music.queued } else { $state.queue.queued })
         transition_state = $state.transition_state; step = $state.step; last_error = $state.last_error
         warning = $state.warning
         variant = $state.settings.variant; context = $state.settings.context
-        endpoint = @{ image='http://127.0.0.1:8189'; video='http://127.0.0.1:8192' }[$actual]
+        endpoint = @{ music='http://127.0.0.1:23765'; image='http://127.0.0.1:8189'; video='http://127.0.0.1:8192' }[$actual]
         changed = $false
     }
 }
 
 function Invoke-AgentMode($action, $variant, [int]$waitSeconds = 1800) {
     if ($variant -and $action -ne 'llm') { throw '只有 llm 可以指定 -Variant。' }
-    $target = @{ llm='inference'; image='image'; video='video' }[$action]
+    $target = @{ music='music'; idle='idle'; llm='inference'; image='image'; video='video' }[$action]
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $before = Get-AgentStatus
@@ -74,13 +76,13 @@ function Invoke-AgentMode($action, $variant, [int]$waitSeconds = 1800) {
         if (!$target -or $target -notin $before.supported_modes) { throw '当前控制服务不支持目标模式。' }
 
         if ($before.transition_state -ne 'running') {
-            if ($before.actual_mode -notin 'idle','inference','image','video') {
+            if ($before.actual_mode -notin 'idle','inference','image','video','music') {
                 throw '当前为游戏模式或服务归属不明，请在桌面确认后切换。'
             }
             # A running job may call this from inside its own workflow. Reuse a
             # healthy target immediately and leave queuing to its scheduler.
             $same = $before.actual_mode -eq $target -and (!$variant -or $variant -eq $before.settings.variant)
-            if ($same -and $report.service_accepting) { return $report }
+            if ($same -and ($report.service_accepting -or $target -eq 'idle')) { return $report }
             if (!$before.ready) { throw '当前模式尚未就绪，请先查询 status。' }
             if (!$report.busy) { break }
         }
@@ -109,7 +111,7 @@ function Invoke-AgentMode($action, $variant, [int]$waitSeconds = 1800) {
 
     $result = Get-AgentReport $after
     if ($after.transition_state -ne 'succeeded' -or $after.actual_mode -ne $target -or !$after.ready -or
-        !$result.service_accepting -or ($variant -and $result.variant -ne $variant)) {
+        (!$result.service_accepting -and $target -ne 'idle') -or ($variant -and $result.variant -ne $variant)) {
         if ($after.last_error) { throw $after.last_error }
         throw '未确认目标服务可用，请用 status 核对。'
     }

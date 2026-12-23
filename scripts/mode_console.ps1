@@ -34,6 +34,8 @@ function Show-ModeConsole {
         Set-Variable -Name $name -Value $form.FindName($name)
     }
     $modeButtons = @{ inference = $ai; image = $image; video = $video; game = $game; idle = $stop }
+    $music = $form.FindName('Music')
+    $modeButtons.music = $music
     $boxes = @($modelBox, $contextBox, $budgetBox, $tempBox)
     $gpu = New-HardwareCard ($form.FindName('Gpu')) '显卡' 'GPU 利用率' '显存'
     $cpu = New-HardwareCard ($form.FindName('Cpu')) '处理器' 'CPU 利用率' '系统内存'
@@ -102,6 +104,7 @@ function Show-ModeConsole {
             $selected = $key -eq $ui.Status.actual_mode -and [DateTime]::UtcNow -lt $ui.ValidUntil
             $button.Tag = if ($selected) { 'Active' } else { '' }
             $button.IsEnabled = $enabled -and !($selected -and $ui.Status.ready)
+            if ($key -eq 'music' -and ($ui.Status.supported_modes -notcontains 'music' -or $ui.Status.actual_mode -eq 'game')) { $button.IsEnabled = $false }
         }
         foreach ($control in $boxes + @($reset, $apply)) { $control.IsEnabled = $enabled }
         $openPage.IsEnabled = !$NoBrowser -and $enabled -and $ui.Status.ready -and $pageNames.ContainsKey([string]$ui.Status.actual_mode)
@@ -153,6 +156,7 @@ function Show-ModeConsole {
         $badge.Text = if ($busy) { '切换中' } elseif ($data.queue.running) { '视频生成中' }
             elseif ($data.actual_mode -eq 'image' -and $data.ready) { '图像就绪' }
             elseif ($data.actual_mode -eq 'video' -and $data.ready) { '视频就绪' }
+            elseif ($data.actual_mode -eq 'music' -and $data.ready) { if ($data.music.running) { '创作中' } else { '音乐就绪' } }
             elseif ($data.accepting) { '正在接单' } elseif ($data.ready -and $data.actual_mode -in 'game','idle') { '已就绪' }
             else { '暂停接单' }
         $healthy = $data.ready -and ($data.actual_mode -ne 'inference' -or $data.accepting)
@@ -161,6 +165,7 @@ function Show-ModeConsole {
         $requests.Text = if ($data.in_flight.known) { [string]$data.in_flight.count } else { '—' }
         $running.Text = [string]$data.queue.running
         $queued.Text = [string]$data.queue.queued
+        if ($data.music) { $running.Text = [string]$data.music.running; $queued.Text = [string]$data.music.queued }
         $message = if ($ui.Problem) { $ui.Problem } else { $data.last_error }
         $target = $modeNames[$data.desired_mode]
         $detail.Text = if ($message) { "$($data.step)  ·  $message" }
@@ -181,6 +186,7 @@ function Show-ModeConsole {
         $apply.Content = if ($data.actual_mode -eq 'inference') { '应用推理设置' } else { '应用并切到 AI' }
         $hint.Text = switch ($data.actual_mode) {
             'image' { $imagenHint }
+            'music' { 'ACE Music V1 Flash · BF16 · 打开工作台创作或取消任务' }
             'game' { '游戏结束后，请手动切回 AI 推理。' }
             default { '关闭窗口后，后台服务继续运行。' }
         }
@@ -303,6 +309,7 @@ function Show-ModeConsole {
         $ai.Add_Click({ Submit-ConsoleMode 'inference' })
         $image.Add_Click({ Submit-ConsoleMode 'image' })
         $video.Add_Click({ Submit-ConsoleMode 'video' })
+        $music.Add_Click({ Submit-ConsoleMode 'music' })
         $game.Add_Click({ Submit-ConsoleMode 'game' })
         $stop.Add_Click({ Submit-ConsoleMode 'idle' })
         $openPage.Add_Click({ Open-ConsolePage })

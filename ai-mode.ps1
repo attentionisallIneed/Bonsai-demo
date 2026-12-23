@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position=0)]
-    [ValidateSet('status','video','image','llm')]
+    [ValidateSet('status','video','image','llm','music','idle')]
     [string]$Mode = 'status',
     [ValidateRange(0,86400)][int]$WaitSeconds = 1800,
     [ValidateSet('Original','Uncensored')][string]$Variant

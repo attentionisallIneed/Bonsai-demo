@@ -43,6 +43,8 @@ class Machine:
         from .image import Image
         self.root, self.state_dir = root, state_dir
         self.ai, self.h3 = Basalt(root, state_dir), H3(root, state_dir)
+        from .music import Music
+        self.music = Music(root, state_dir)
         self.image = Image(root, state_dir)
         self.default = load_preset(root)
         self.http = build_opener(ProxyHandler({}), NoRedirect())

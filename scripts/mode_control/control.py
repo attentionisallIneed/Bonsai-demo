@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from .machine import PRIMARY, ServiceUnavailable
 
-MODES = ("inference", "image", "video", "game", "idle")
+MODES = ("inference", "image", "video", "music", "game", "idle")
 
 
 def now():
@@ -46,6 +46,8 @@ class Controller:
     def __init__(self, machine, database, drain_seconds=120):
         self.m, self.drain_seconds = machine, drain_seconds
         self.workers = {"inference": machine.ai, "image": machine.image, "video": machine.h3}
+        if hasattr(machine, "music"):
+            self.workers["music"] = machine.music
         self.lock = threading.RLock()
         self.epoch = str(uuid.uuid4())
         self.db = sqlite3.connect(database, check_same_thread=False)
@@ -90,6 +92,10 @@ class Controller:
         if len(active) > 1 or any(not observations[k]["managed"] for k in active):
             return "unknown", observations
         inactive = "game" if self.s["mode"] == "game" else "idle"
+        if not active and self.s["mode"] == "music":
+            used, total = self.m.vram()
+            if used is None or total is None or used > 4096 or total - used < 12288:
+                return "unknown", observations
         return (active[0] if active else inactive), observations
 
     def status(self):
@@ -118,6 +124,8 @@ class Controller:
                          node_instance_id=ai.get("instance_id"))
             return dict(contract_version="0.1", role="living-controller", simulation=False,
                         supported_modes=list(MODES),
+                        music_accepting=actual == "music" and ready and observed.get("accepting") is True,
+                        music=observed.get("music"),
                         video_accepting=actual == "video" and ready and observed.get("accepting") is True,
                         video_job_auto_restore=False,
                         h3_requires_backup=False, warning=t.get("warning"),
@@ -168,7 +176,12 @@ class Controller:
                     raise Refused("无效的模式指令。", "INVALID_MODE", 400)
                 if "settings" in body and target != "inference":
                     raise Refused("只能为推理模式指定配置。", "BAD_SETTINGS", 400)
-                if self.inspect()[0] == "unknown":
+                actual, snapshot = self.inspect()
+                if target == "music" and (actual == "game" or "music" not in self.workers or self.jobs("queued")):
+                    raise Refused("请先确认退出游戏并进入待机，或等待队列结束。")
+                if actual == "music" and target != actual and snapshot[actual].get("in_flight") != 0:
+                    raise Refused("音乐任务未结束。", "BUSY")
+                if actual == "unknown":
                     raise Refused("存在未受管或冲突的服务，不能切换。", "DEPENDENCY_UNKNOWN", 503)
                 cfg = settings_for(body.get("settings", self.s["settings"]))
                 collection, start = "transitions", self.begin(target, cfg)
@@ -181,7 +194,7 @@ class Controller:
                 except (ValueError, OSError, RuntimeError):
                     raise Refused("未找到可用的预设或输入。", "BAD_VIDEO", 400) from None
                 actual, workers = self.inspect()
-                if (self.busy() or actual in ("unknown", "game", "image")
+                if (self.busy() or actual in ("unknown", "game", "image", "music")
                         or any(v["present"] and (not v["ready"] or not v["accepting"]
                                                 or v.get("in_flight") is None) for v in workers.values())):
                     raise Refused("当前状态不允许提交视频。", "MODE_NOT_ACCEPTING_VIDEO", 503)
@@ -240,7 +253,7 @@ class Controller:
     def release(self, mode, info, target):
         service = self.workers[mode]
         inference = mode == "inference"
-        kind = "图像" if mode == "image" else "视频"
+        kind = "音乐" if mode == "music" else "图像" if mode == "image" else "视频"
         restore = info["accepting"] is True
         if inference:
             self.step("验证书房 3060 真实推理")
@@ -279,14 +292,18 @@ class Controller:
         if target == "inference":
             self.m.check_front()
             self.m.ai.preflight(cfg)
-        elif target in ("image", "video"):
+        elif target in ("image", "video", "music"):
             self.workers[target].preflight()
         self.step("核对显存及任务", before_mib=self.m.vram()[0])
         reuse = (old == target and old in workers and workers[old]["ready"]
                  and (old != "inference" or ai["settings"] == cfg))
         if not reuse:
             if old in workers:
-                self.release(old, workers[old], target)
+                if old == "video" and hasattr(self.m, "music"):
+                    with self.m.music.video_guard():
+                        self.release(old, workers[old], target)
+                else:
+                    self.release(old, workers[old], target)
             self.step("确认模型已退出并释放显存")
             used = self.m.check_free()
             if self.inspect()[0] not in ("idle", "game"):
@@ -308,8 +325,8 @@ class Controller:
                     self.m.ai.freeze()
                 raise
             self.step("推理入口已验证", route_probe=route)
-        elif target in ("image", "video"):
-            self.step("启动 Imagen 本地 H3 图像服务" if target == "image" else "启动 H3 视频服务")
+        elif target in ("image", "video", "music"):
+            self.step("加载 ACE Music V1 Flash" if target == "music" else "启动 Imagen 本地 H3 图像服务" if target == "image" else "启动 H3 视频服务")
             if not reuse:
                 self.workers[target].start()
             elif not workers[target]["accepting"]:

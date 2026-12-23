@@ -420,6 +420,7 @@
                             <TextBlock Text="H3 视频"/>
                         </StackPanel>
                     </Button>
+                    <Button x:Name="Music" Margin="5,0" Content="♫ 音乐生成" ToolTip="ACE Music V1 Flash"/>
                     <Button x:Name="Game" Margin="5,0" ToolTip="释放模型占用的显存。结束游戏后请手动切回 AI 推理。">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Margin="0,0,9,0" Data="M6,4 H16 Q20,4 21,15 Q21,20 16,15 L14,13 H8 L6,15 Q1,20 1,15 Q2,4 6,4 Z M5,9 H9 M7,7 V11 M15,10 h0.5 M17,8 h0.5"/>
