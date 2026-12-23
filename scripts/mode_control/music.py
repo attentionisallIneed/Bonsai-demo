@@ -79,7 +79,7 @@ class Music:
                 return 400, {}
             body = handler.rfile.read(size)
         elif method != "GET" or not re.fullmatch(
-            r"/(status|jobs|audio/[a-f0-9]{32})", route
+            r"/(status|jobs|(?:audio|lyrics)/[a-f0-9]{32})", route
         ):
             return 404, {}
         conn = HTTPConnection("127.0.0.1", 23765, timeout=15)
