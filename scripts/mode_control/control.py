@@ -242,9 +242,9 @@ class Controller:
         try:
             probe = self.m.backup(automatic=field != "backup_probe")
         except ServiceUnavailable as exc:
-            if target not in ("image", "video"):
+            if target not in ("image", "video", "music"):
                 raise
-            self.step("书房暂不可用，继续切换 H3", backup_error=message(exc),
+            self.step("书房暂不可用，继续切换音乐" if target == "music" else "书房暂不可用，继续切换 H3", backup_error=message(exc),
                       warning="切换时书房未接管，公网推理可能暂时不可用。")
             return False
         self.step("书房接管验证通过", **{field: probe})

@@ -15,6 +15,20 @@ class MusicTests(unittest.TestCase):
     switch = fixtures.ModeTests.switch
     finish = fixtures.ModeTests.finish
 
+    def test_offline_warning_preserves_drain(self):
+        from unittest.mock import Mock
+        from scripts.mode_control.machine import ServiceUnavailable
+        self.switch("inference")
+        self.rig.backup = Mock(side_effect=ServiceUnavailable("HTTP 503"))
+        self.rig.ai.in_flight = 1
+        self.assertEqual(self.switch("music")["transition_state"], "failed")
+        self.assertTrue(self.rig.ai.accepting)
+        self.assertNotIn("ai.stop", self.rig.events)
+        self.rig.ai.in_flight = 0
+        state = self.switch("music")
+        self.assertIn("公网", state["warning"])
+        self.assertTrue(state["music_accepting"])
+
     def test_cycle(self):
         for mode in (
             "music",

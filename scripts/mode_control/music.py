@@ -139,12 +139,24 @@ class Music:
         self.preflight()
         if self.observe()["present"]:
             raise RuntimeError("音乐进程或端口已存在。")
-        compute = subprocess.check_output(
-            ["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader,nounits"],
+        # WDDM includes ordinary desktop compositors in --query-compute-apps.
+        from xml.etree import ElementTree
+        report = subprocess.check_output(
+            ["nvidia-smi", "-q", "-x", "-i", "0"],
             creationflags=0x08000000,
             timeout=6,
-        ).strip()
-        if compute:
+        )
+        processes = ElementTree.fromstring(report).find("gpu/processes")
+        desktop = {"applicationframehost", "armourycrate", "awcc", "chatgpt",
+                   "codex-computer-use-swift", "crossdeviceresume", "deepseek harness",
+                   "explorer", "msedgewebview2", "phoneexperiencehost", "promecefpluginhost",
+                   "searchhost", "shellexperiencehost", "shellhost", "startmenuexperiencehost",
+                   "textinputhost", "video.ui", "wallpaper64", "windowsterminal", "chrome", "msedge"}
+        if processes is None or any(
+            p.findtext("type") not in {"G", "C+G"} or
+            os.path.basename(p.findtext("process_name", "")).lower().removesuffix(".exe") not in desktop
+            for p in processes.findall("process_info")
+        ):
             raise RuntimeError("仍有 GPU 计算进程，未启动音乐。")
         secret = secrets.token_hex(32)
         env = {
