@@ -93,7 +93,7 @@ class Music:
             data = json.loads(response.read())
             if method == "GET" and route == "/jobs":
                 data = [
-                    {k: j[k] for k in ("id", "title", "seconds", "status") if k in j}
+                    {k: j[k] for k in ("id", "title", "seconds", "status", "use_score", "phase") if k in j}
                     for j in data
                 ]
             return 200, data
