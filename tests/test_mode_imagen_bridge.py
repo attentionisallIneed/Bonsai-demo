@@ -17,11 +17,12 @@ class ImagenBridgeTests(TestCase):
 
     def state(self, mode, count=0):
         return dict(role="living-controller", simulation=False, supported_modes=["inference", "image"],
-                    actual_mode=mode, in_flight={"count": count}, transition_state="succeeded",
+                    actual_mode=mode, in_flight=dict(known=count is not None, count=count, uncertain=int(count is None)),
+                    queue=dict(queued=0, running=0), transition_state="succeeded",
                     state_version=17, gateway_epoch="fixture")
 
     def test_web_shutdown_does_not_stop_llm_or_video(self):
-        for other in ("inference", "game", "video", "idle"):
+        for other in ("inference", "game", "video", "music", "idle"):
             with patch.object(self.bridge, "mode_request", return_value=self.state(other)) as call:
                 result = self.bridge.managed_action("stop")
                 self.assertEqual(result, {"state": "stopped"})
@@ -35,7 +36,7 @@ class ImagenBridgeTests(TestCase):
                 call.assert_called_once_with("status")
 
     def test_no_cross_workload_start(self):
-        for mode in ("game", "inference", "video", "unknown"):
+        for mode in ("game", "inference", "video", "music", "unknown"):
             with patch.object(self.bridge, "mode_request", return_value=self.state(mode)) as call:
                 with self.assertRaises(RuntimeError):
                     self.bridge.managed_action("start")

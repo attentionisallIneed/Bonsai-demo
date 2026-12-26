@@ -26,8 +26,10 @@ function New-TestState($mode, $revision = 1) {
         role = 'living-controller'; simulation = $false; gateway_epoch = 'epoch'
         state_version = $revision; transition_id = "op-$revision"; transition_state = 'succeeded'
         updated_at = [DateTime]::UtcNow.ToString('o'); stale_after_ms = 5000
-        actual_mode = $mode; desired_mode = $mode; supported_modes = @('idle','game','inference','image','video')
+        actual_mode = $mode; desired_mode = $mode; supported_modes = @('idle','game','inference','image','video','music')
         ready = $true; accepting = $mode -eq 'inference'; image_accepting = $mode -eq 'image'
+        music_accepting = $mode -eq 'music'
+        music = $(if ($mode -eq 'music') { @{ running = 0; queued = 0 } })
         queue = @{ queued = 0; running = 0 }; in_flight = @{ known = $true; count = 0 }
         settings = [pscustomobject]@{ variant = 'Original'; context = 65536; budget = 512; temperature = 0.8 }
     }
@@ -49,7 +51,7 @@ function Assert-TestRefused($command, $expectedPosts = 0) {
     if (!$refused -or $rig.posts.Count -ne $expectedPosts) { throw "Unsafe $command request" }
 }
 
-foreach ($mode in 'video','image') {
+foreach ($mode in 'video','image','music') {
     $state = New-TestState $mode
     Set-TestReplies $state
     $reuse = Invoke-AgentMode $mode
@@ -63,6 +65,44 @@ foreach ($mode in 'video','image') {
     $state.in_flight = @{ known = $false; count = $null }
     Set-TestReplies $state
     Assert-TestRefused 'llm'
+}
+foreach ($field in 'running','queued') {
+    $song = New-TestState 'music'
+    $song.music[$field] = 1
+    Set-TestReplies $song
+    $report = Invoke-AgentMode 'music'
+    if (!$report.busy -or $report.can_submit -or $report[$field] -ne 1 -or $rig.posts.Count) {
+        throw "Music $field was ignored"
+    }
+    Set-TestReplies $song
+    Assert-TestRefused 'idle'
+    $song.music.Remove($field)
+    Set-TestReplies $song
+    Assert-TestRefused 'image'
+}
+$song = New-TestState 'music'
+$song.music = $null
+Set-TestReplies $song
+$report = Invoke-AgentMode 'status'
+if (!$report.busy -or $report.can_submit -or $null -ne $report.queued) { throw 'Bad unknown music state' }
+$idle = New-TestState 'idle'
+Set-TestReplies $idle
+if ((Invoke-AgentMode 'idle').changed -or $rig.posts.Count) { throw 'Retried idle' }
+$idle.ready = $false
+Set-TestReplies $idle
+Assert-TestRefused 'idle'
+Set-TestReplies @((New-TestState 'idle'), (New-TestState 'music' 2))
+$started = Invoke-AgentMode 'music'
+if (!$started.can_submit -or !$started.changed -or $rig.posts[0].desired_mode -ne 'music') {
+    throw 'Invalid music transition'
+}
+$song = New-TestState 'music' 3
+$song.music.queued = 1
+Set-TestReplies @($song, (New-TestState 'music' 4), (New-TestState 'idle' 5))
+$stopped = Invoke-AgentMode 'idle'
+if (!$stopped.changed -or $stopped.service_accepting -or $stopped.can_submit -or $rig.waits -ne 1 -or
+    $rig.posts.Count -ne 1 -or $rig.posts[0].state_version -ne 4 -or $rig.posts[0].desired_mode -ne 'idle') {
+    throw 'Invalid music to idle transition'
 }
 $rig.admission = $false
 Set-TestReplies (New-TestState 'video')

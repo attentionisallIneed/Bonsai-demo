@@ -13,6 +13,7 @@
 | AI 推理 | 沿用 Basalt 的本地模型选择、128K 默认上下文、INT8 KV、DFlash2、单槽和图文能力。可调整模型、上下文、思考预算和温度。网页使用 127.0.0.1:8081。 |
 | H3 图像 | 切到 Imagen 专用的本地 ComfyUI，监听 127.0.0.1:8189。点击“打开 Imagen”，在工作台中选择“本地 H3”。生成和取图结束后手动切换。 |
 | H3 视频 | 启动 127.0.0.1:8192 的受管 ComfyUI。手动生成与控制器视频队列任务结束后都保持视频模式，下一次需要别的模式再切换。 |
+| 音乐生成 | 复用同级 AI-Music 工程，点击“打开音乐工作台”管理任务。运行中、排队中或队列状态不明时禁止切走。 |
 | 游戏 | 正常关闭受管模型并检查显存。不会启动或结束游戏，不会自动加载模型。结束游戏后主动选择 AI 推理。 |
 | 待机 | 模型停止，管理服务保留。已启动的 Caddy 和 FRP 继续运行，未加载模型时无法推理。 |
 
@@ -30,20 +31,26 @@
 .\model_launcher.ps1 -Action Status
 ~~~
 
-可把 Status 换成 Qwen4、Image、Video、Game 或 Stop。Qwen4 可额外指定 -Variant Original 或 -Variant Uncensored，使用 -ContextSize 131072 指定窗口。加 -NoBrowser 保持浏览器关闭。
+可把 Status 换成 Qwen4、Image、Video、Music、Game 或 Stop。Qwen4 可额外指定 -Variant Original 或 -Variant Uncensored，使用 -ContextSize 131072 指定窗口。加 -NoBrowser 保持浏览器关闭。
+
+切换到音乐模式前，先确认视频队列空闲且 AI-Music 环境与模型已准备好。切换时若备用推理节点暂不可用，控制器会给出警告，仍须等本机在途请求结束。曲目、歌词、创作请求和基准测试报告只保存在本机。
+
+Windows 可能把桌面程序标为 GPU 图形与计算混合进程。需要额外放行已核实的桌面程序时，在项目根目录创建本机专用的 `.music-gpu.local.json`，将可执行文件完整路径写入 `desktop_paths` 数组，例如 `{"desktop_paths":["C:/Example/Desktop.exe"]}`。只支持精确路径，纯计算进程仍会阻止启动。
 
 显卡卡片右上角显示实时温度，底部显示近 60 秒采样到的最高温度。点击“温度”可查看温度曲线，点击“利用率”切回。切换视图不会清空历史、影响推理或调整温控设置。
 
 ## 给本机 AI 的快捷指令
 
-桌面右上角的“复制指令”菜单可复制以下 PowerShell 命令，不会直接执行。也可以让本机 Codex 使用 `$ai-mode`。每次只选需要的一条。
+在项目根目录运行以下 PowerShell 命令，或使用桌面右上角的“复制指令”菜单。菜单只复制命令。也可以让本机 Codex 使用 `$ai-mode`。每次只选需要的一条。
 
 | 操作 | PowerShell 命令 |
 | --- | --- |
-| 查询状态 | `C:\projects\llm-server\ai-mode.ps1 status` |
-| 本地生图 | `C:\projects\llm-server\ai-mode.ps1 image` |
-| 本地视频 | `C:\projects\llm-server\ai-mode.ps1 video` |
-| 切回推理 | `C:\projects\llm-server\ai-mode.ps1 llm` |
+| 查询状态 | `.\ai-mode.ps1 status` |
+| 本地生图 | `.\ai-mode.ps1 image` |
+| 本地视频 | `.\ai-mode.ps1 video` |
+| 本地音乐 | `.\ai-mode.ps1 music` |
+| 切回推理 | `.\ai-mode.ps1 llm` |
+| 停止并待机 | `.\ai-mode.ps1 idle` |
 
 命令不会打开浏览器，也不直接生成内容。已就绪的同模式会直接复用。推理默认沿用最近的配置，可用 `llm -Variant Original` 或 `llm -Variant Uncensored` 指定变体。切换模式或变体前等待当前任务空闲，默认最多等待 1800 秒。用 `-WaitSeconds 0` 可在忙碌时立即返回错误。游戏模式与归属未知的服务不会被抢占。
 

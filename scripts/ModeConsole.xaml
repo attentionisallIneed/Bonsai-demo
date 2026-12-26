@@ -318,6 +318,8 @@
                                 <Button x:Name="CopyLlm" Tag="llm" Height="36" Margin="0,5,0,0" Content="切到 AI 推理"/>
                                 <Button x:Name="CopyImage" Tag="image" Height="36" Margin="0,5,0,0" Content="切到 H3 图像"/>
                                 <Button x:Name="CopyVideo" Tag="video" Height="36" Margin="0,5,0,0" Content="切到 H3 视频"/>
+                                <Button x:Name="CopyMusic" Tag="music" Height="36" Margin="0,5,0,0" Content="切到音乐生成"/>
+                                <Button x:Name="CopyIdle" Tag="idle" Height="36" Margin="0,5,0,0" Content="切到待机"/>
                             </StackPanel>
                         </Border>
                     </Popup>
@@ -385,12 +387,12 @@
                         <Border BorderThickness="1,0" BorderBrush="{StaticResource Rule}">
                             <StackPanel>
                                 <TextBlock x:Name="Running" Style="{StaticResource Metric}" Text="—"/>
-                                <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="视频运行" Margin="0,3,0,0"/>
+                                <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="运行中" Margin="0,3,0,0"/>
                             </StackPanel>
                         </Border>
                         <StackPanel>
                             <TextBlock x:Name="Queued" Style="{StaticResource Metric}" Text="—"/>
-                            <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="视频排队" Margin="0,3,0,0"/>
+                            <TextBlock Style="{StaticResource Note}" HorizontalAlignment="Center" Text="排队中" Margin="0,3,0,0"/>
                         </StackPanel>
                     </UniformGrid>
                     <Button Grid.Column="2" x:Name="OpenPage" Background="#3475EE" BorderBrush="#548EFF"

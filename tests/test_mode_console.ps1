@@ -1,13 +1,19 @@
 ﻿# Run under Windows PowerShell -STA. Off-screen WPF with a stub controller, no mode writes.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\scripts\mode_console.ps1')
-$modeNames = @{inference='AI 推理'; image='H3 图像'; video='H3 视频'; game='游戏模式'; idle='待机'}
-$pageNames = @{inference='打开聊天网页'; image='打开 Imagen'; video='打开 H3 视频'}
+$modeNames = @{inference='AI 推理'; image='H3 图像'; video='H3 视频'; music='音乐生成'; game='游戏模式'; idle='待机'}
+$pageNames = @{inference='打开聊天网页'; image='打开 Imagen'; video='打开 H3 视频'; music='打开音乐工作台'}
 $imagenHint = '本地 H3'
 $NoBrowser = $false
 $sent = [Collections.ArrayList]::new()
 $copies = [Collections.ArrayList]::new()
 function Copy-ConsoleCommand($text) { [void]$copies.Add($text) }
+function New-ConsoleMonitor {
+    $stub = [pscustomobject]@{ Latest = $null }
+    $stub | Add-Member ScriptMethod Start {}
+    $stub | Add-Member ScriptMethod Dispose {}
+    return $stub
+}
 
 function New-ModeTransition($mode, $status) { return @{desired_mode=$mode; state_version=$status.state_version} }
 function Start-ModeRequest($body) {
@@ -15,7 +21,8 @@ function Start-ModeRequest($body) {
     [void]$sent.Add($body)
     return @{Task=@{IsCompleted=$false}}
 }
-function Open-ModePage { throw 'Unexpected browser launch' }
+$pages = [Collections.ArrayList]::new()
+function Open-ModePage($status) { [void]$pages.Add($status.actual_mode) }
 function Invoke-TestClick($button) {
     if (!$button.IsEnabled) { throw "Unexpected disabled button $($button.Name)" }
     $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -29,7 +36,7 @@ function Show-ConsoleWindow($window) {
     $view.Measure($rect.Size)
     $view.Arrange($rect)
     $view.UpdateLayout()
-    foreach ($key in 'Status','Video','Image','Llm') {
+    foreach ($key in 'Status','Video','Image','Llm','Music','Idle') {
         Invoke-TestClick ($form.FindName("Copy$key"))
         $path = (Resolve-Path (Join-Path $PSScriptRoot '..\ai-mode.ps1')).Path.Replace("'", "''")
         if ($copies[-1] -ne "& '$path' $key" -or $sent.Count -or $commandLabel.Text -ne '已复制') {
@@ -43,6 +50,10 @@ function Show-ConsoleWindow($window) {
         vram_used_mib=1000; vram_total_mib=2000; step='已就绪'
     }
     Show-ConsoleStatus $state
+    if ($music.IsEnabled) { throw 'Music enabled on an older controller' }
+    $state.supported_modes = @('inference','image','video','game','music','idle')
+    Show-ConsoleStatus $state
+    if ($music.IsEnabled) { throw 'Music enabled over a queued video' }
     if ($ai.IsEnabled -or !$image.IsEnabled -or !$openPage.IsEnabled -or $ui.Edited -or
         $modelBox.SelectedIndex -ne 1 -or $requests.Text -ne '1' -or $queued.Text -ne '2') { throw 'Bad initial controls' }
 
@@ -91,16 +102,52 @@ function Show-ConsoleWindow($window) {
     Invoke-TestClick $reset
     if ($modelBox.SelectedIndex -ne 0 -or $contextBox.SelectedIndex -ne 5) { throw 'Bad reset' }
 
-    foreach ($key in 'image','video','game','idle','inference') {
+    $state.queue.queued = 0
+    $state.in_flight.count = 0
+    foreach ($key in 'image','video','game','idle','music','inference') {
         Invoke-TestClick $modeButtons[$key]
         if ($sent[-1].desired_mode -ne $key -or $ui.Active) { throw "Bad switch for $key" }
         $ui.Write = $null
         $state.actual_mode = $state.desired_mode = $key
         $state.accepting = $key -eq 'inference'
+        $state.music_accepting = $key -eq 'music'
+        $state.music = if ($key -eq 'music') { @{ running=0; queued=0 } } else { $null }
         Show-ConsoleStatus $state
         if ($modeButtons[$key].IsEnabled -or $current.Text -ne $modeNames[$key]) { throw "Bad current mode $key" }
         if ($key -eq 'image' -and ($openLabel.Text -ne '打开 Imagen' -or $hint.Text -ne $imagenHint)) {
             throw 'Missing Imagen controls'
+        }
+        if ($key -eq 'game' -and $music.IsEnabled) { throw 'Music enabled in game mode' }
+        if ($key -eq 'music') {
+            if (!$stop.IsEnabled -or !$openPage.IsEnabled -or $openLabel.Text -ne '打开音乐工作台') {
+                throw 'Missing music controls'
+            }
+            foreach ($field in 'running','queued') {
+                $state.music[$field] = 1
+                Show-ConsoleStatus $state
+                if ($ui.Active -or $stop.IsEnabled -or $apply.IsEnabled -or $image.IsEnabled -or
+                    (Get-Variable -Name $field -ValueOnly).Text -ne '1') { throw "Ignored music $field" }
+                Invoke-TestClick $openPage
+                if ($pages[-1] -ne 'music') { throw 'Cannot open busy music workspace' }
+                $state.music[$field] = 0
+            }
+            $state.in_flight.known = $false
+            Show-ConsoleStatus $state
+            if ($ui.Active -or $running.Text -ne '—' -or !$openPage.IsEnabled) { throw 'Unknown in-flight count' }
+            $state.in_flight.known = $true
+            $state.music = $null
+            Show-ConsoleStatus $state
+            if ($ui.Active -or $queued.Text -ne '—' -or $badge.Text -ne '队列未知') { throw 'Missing queue' }
+            $state.ready = $false
+            Show-ConsoleStatus $state
+            if ($ui.Active -or $openPage.IsEnabled) { throw 'Used unavailable music worker' }
+            $state.ready = $true
+            $state.music = @{ running=0; queued=0 }
+            $state.transition_state = 'running'
+            Show-ConsoleStatus $state
+            if ($ui.Active -or $openPage.IsEnabled) { throw 'Used music worker during transition' }
+            $state.transition_state = 'succeeded'
+            Show-ConsoleStatus $state
         }
     }
     $state.transition_state = 'running'

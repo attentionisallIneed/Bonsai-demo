@@ -39,6 +39,11 @@ function Get-AgentReport($state) {
     $videoSlot = Test-VideoSlot
     $busy = $switching -or $videoSlot -or $state.queue.running -ne 0 -or $state.queue.queued -ne 0 -or
         $state.in_flight.known -ne $true -or $state.in_flight.count -ne 0
+    $tasks = if ($actual -eq 'music') { $state.music } else { $state.queue }
+    if ($actual -eq 'music' -and ($tasks.running -ne 0 -or $tasks.queued -ne 0)) {
+        # A missing count must not allow an idle transition, even if a peer reports zero in flight.
+        $busy = $true
+    }
     $accepts = switch ($actual) {
         'inference' { $state.accepting -eq $true }
         'music' { $state.music_accepting -eq $true }
@@ -55,8 +60,7 @@ function Get-AgentReport($state) {
         ready = $state.ready; service_accepting = $available; busy = $busy
         can_submit = $available -and (!$busy -or $actual -eq 'inference')
         in_flight = $state.in_flight.count; video_slot = $videoSlot
-        running = $(if ($state.music) { $state.music.running } else { $state.queue.running })
-        queued = $(if ($state.music) { $state.music.queued } else { $state.queue.queued })
+        running = $tasks.running; queued = $tasks.queued
         transition_state = $state.transition_state; step = $state.step; last_error = $state.last_error
         warning = $state.warning
         variant = $state.settings.variant; context = $state.settings.context
@@ -82,7 +86,7 @@ function Invoke-AgentMode($action, $variant, [int]$waitSeconds = 1800) {
             # A running job may call this from inside its own workflow. Reuse a
             # healthy target immediately and leave queuing to its scheduler.
             $same = $before.actual_mode -eq $target -and (!$variant -or $variant -eq $before.settings.variant)
-            if ($same -and ($report.service_accepting -or $target -eq 'idle')) { return $report }
+            if ($same -and ($report.service_accepting -or ($target -eq 'idle' -and $before.ready))) { return $report }
             if (!$before.ready) { throw '当前模式尚未就绪，请先查询 status。' }
             if (!$report.busy) { break }
         }

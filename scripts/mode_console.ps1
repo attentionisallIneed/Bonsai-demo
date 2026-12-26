@@ -9,6 +9,13 @@ function Copy-ConsoleCommand($text) {
     [Windows.Clipboard]::SetText($text)
 }
 
+function New-ConsoleMonitor {
+    if (!('ModeConsole.HardwareMonitor' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'ModeHardware.cs')
+    }
+    return [ModeConsole.HardwareMonitor]::new()
+}
+
 function Show-ModeConsole {
     Add-Type -AssemblyName PresentationFramework
     $xaml = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ModeConsole.xaml'))
@@ -29,13 +36,11 @@ function Show-ModeConsole {
         ValidUntil = [DateTime]::MinValue; Syncing = $false; CopiedUntil = $null
     }
     foreach ($name in 'Current','Detail','Updated','Refresh','Badge','BadgeBg','Requests','Running','Queued',
-             'Ai','Image','Video','Game','Stop','OpenPage','OpenLabel','Web','Hint','Sampling',
+             'Ai','Image','Video','Music','Game','Stop','OpenPage','OpenLabel','Web','Hint','Sampling',
              'ModelBox','ContextBox','BudgetBox','TempBox','Edited','Reset','Apply') {
         Set-Variable -Name $name -Value $form.FindName($name)
     }
-    $modeButtons = @{ inference = $ai; image = $image; video = $video; game = $game; idle = $stop }
-    $music = $form.FindName('Music')
-    $modeButtons.music = $music
+    $modeButtons = @{ inference = $ai; image = $image; video = $video; music = $music; game = $game; idle = $stop }
     $boxes = @($modelBox, $contextBox, $budgetBox, $tempBox)
     $gpu = New-HardwareCard ($form.FindName('Gpu')) '显卡' 'GPU 利用率' '显存'
     $cpu = New-HardwareCard ($form.FindName('Cpu')) '处理器' 'CPU 利用率' '系统内存'
@@ -97,17 +102,21 @@ function Show-ModeConsole {
         }
     }
 
-    function Set-ConsoleEnabled([bool]$enabled) {
+    function Set-ConsoleEnabled([bool]$enabled, [bool]$allowMusicPage = $false) {
         $ui.Active = $enabled
         foreach ($key in $modeButtons.Keys) {
             $button = $modeButtons[$key]
             $selected = $key -eq $ui.Status.actual_mode -and [DateTime]::UtcNow -lt $ui.ValidUntil
             $button.Tag = if ($selected) { 'Active' } else { '' }
             $button.IsEnabled = $enabled -and !($selected -and $ui.Status.ready)
-            if ($key -eq 'music' -and ($ui.Status.supported_modes -notcontains 'music' -or $ui.Status.actual_mode -eq 'game')) { $button.IsEnabled = $false }
+            if ($key -eq 'music' -and ($ui.Status.supported_modes -notcontains 'music' -or
+                $ui.Status.actual_mode -eq 'game' -or $ui.Status.queue.queued -ne 0)) {
+                $button.IsEnabled = $false
+            }
         }
         foreach ($control in $boxes + @($reset, $apply)) { $control.IsEnabled = $enabled }
-        $openPage.IsEnabled = !$NoBrowser -and $enabled -and $ui.Status.ready -and $pageNames.ContainsKey([string]$ui.Status.actual_mode)
+        $openPage.IsEnabled = !$NoBrowser -and ($enabled -or $allowMusicPage) -and $ui.Status.ready -and
+            $pageNames.ContainsKey([string]$ui.Status.actual_mode)
     }
 
     function Set-ConsoleUnavailable($reason) {
@@ -152,20 +161,32 @@ function Show-ModeConsole {
         }
         $ui.Status = $data
         $busy = $data.transition_state -eq 'running'
+        $isMusic = $data.actual_mode -eq 'music'
+        $musicKnown = $data.in_flight.known -eq $true -and $null -ne $data.in_flight.count -and
+            $null -ne $data.music.running -and $null -ne $data.music.queued
+        $musicIdle = $musicKnown -and $data.in_flight.count -eq 0 -and
+            $data.music.running -eq 0 -and $data.music.queued -eq 0
         $current.Text = $modeNames[$data.actual_mode]
         $badge.Text = if ($busy) { '切换中' } elseif ($data.queue.running) { '视频生成中' }
             elseif ($data.actual_mode -eq 'image' -and $data.ready) { '图像就绪' }
             elseif ($data.actual_mode -eq 'video' -and $data.ready) { '视频就绪' }
-            elseif ($data.actual_mode -eq 'music' -and $data.ready) { if ($data.music.running) { '创作中' } else { '音乐就绪' } }
+            elseif ($isMusic -and !$musicKnown) { '队列未知' }
+            elseif ($isMusic -and $data.music.running) { '创作中' }
+            elseif ($isMusic -and $data.music.queued) { '音乐排队中' }
+            elseif ($isMusic -and $data.ready -and $data.music_accepting) { '音乐就绪' }
             elseif ($data.accepting) { '正在接单' } elseif ($data.ready -and $data.actual_mode -in 'game','idle') { '已就绪' }
             else { '暂停接单' }
-        $healthy = $data.ready -and ($data.actual_mode -ne 'inference' -or $data.accepting)
+        $healthy = $data.ready -and ($data.actual_mode -ne 'inference' -or $data.accepting) -and
+            (!$isMusic -or ($musicKnown -and $data.music_accepting))
         $badge.Foreground = if ($busy) { $accent } elseif ($healthy) { '#55E3B3' } else { '#F3C67F' }
         $badgeBg.Background = if ($busy) { '#1B2C43' } elseif ($healthy) { '#12332F' } else { '#352B24' }
         $requests.Text = if ($data.in_flight.known) { [string]$data.in_flight.count } else { '—' }
         $running.Text = [string]$data.queue.running
         $queued.Text = [string]$data.queue.queued
-        if ($data.music) { $running.Text = [string]$data.music.running; $queued.Text = [string]$data.music.queued }
+        if ($isMusic) {
+            $running.Text = if ($musicKnown) { [string]$data.music.running } else { '—' }
+            $queued.Text = if ($musicKnown) { [string]$data.music.queued } else { '—' }
+        }
         $message = if ($ui.Problem) { $ui.Problem } else { $data.last_error }
         $target = $modeNames[$data.desired_mode]
         $detail.Text = if ($message) { "$($data.step)  ·  $message" }
@@ -192,7 +213,9 @@ function Show-ModeConsole {
         }
         $edited.Visibility = if ($ui.Edited) { 'Visible' } else { 'Collapsed' }
         if (!$hardware.Last.VramTotalMiB) { $hardware.Fallback = $true }
-        Set-ConsoleEnabled (!$busy -and !$data.queue.running -and $data.actual_mode -ne 'unknown')
+        # Do not lock users out of the workbench they need to inspect or cancel a song.
+        $stable = !$busy -and $data.queue.running -eq 0 -and $data.actual_mode -ne 'unknown'
+        Set-ConsoleEnabled ($stable -and (!$isMusic -or ($data.ready -and $musicIdle))) ($stable -and $isMusic)
         if ($ui.OpenAfter -and !$busy) {
             $id = $ui.OpenAfter
             $ui.OpenAfter = ''
@@ -284,7 +307,7 @@ function Show-ModeConsole {
         $commandMenu = $form.FindName('CommandMenu')
         $form.FindName('Commands').Add_Click({ $commandMenu.IsOpen = $true })
         $entry = (Join-Path (Split-Path $PSScriptRoot) 'ai-mode.ps1').Replace("'", "''")
-        foreach ($item in 'CopyStatus','CopyLlm','CopyImage','CopyVideo') {
+        foreach ($item in 'CopyStatus','CopyLlm','CopyImage','CopyVideo','CopyMusic','CopyIdle') {
             $button = $form.FindName($item)
             $button.ToolTip = "& '$entry' $($button.Tag)"
             $button.Add_Click({
@@ -332,10 +355,7 @@ function Show-ModeConsole {
         $cpu.Chart.Add_SizeChanged({ $hardware.Resize = $true })
         Set-ConsoleEnabled $false
         try {
-            if (!('ModeConsole.HardwareMonitor' -as [type])) {
-                Add-Type -Path (Join-Path $PSScriptRoot 'ModeHardware.cs')
-            }
-            $monitor = [ModeConsole.HardwareMonitor]::new()
+            $monitor = New-ConsoleMonitor
             $monitor.Start()
         } catch {
             $sampling.Text = '硬件监控暂不可用'
